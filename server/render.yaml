@@ -1,0 +1,24 @@
+# Render.com Deployment Configuration
+# ====================================
+# This creates a Web Service (NOT a Cron Job - cron costs money on Render)
+# 
+# Deploy: Connect your GitHub repo to Render, it will auto-detect this file
+# Alternative: Use "New Web Service" → manual setup with commands below
+
+services:
+  - type: web
+    name: firstapply-api
+    runtime: python
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT
+    envVars:
+      - key: SUPABASE_URL
+        sync: false  # Set manually in Render dashboard
+      - key: SUPABASE_KEY
+        sync: false  # Set manually in Render dashboard
+    # Free tier settings:
+    # - Spins down after 15 min inactivity
+    # - Use cron-job.org to ping /trigger-scrape every 15 min to keep alive
+    plan: free
+    region: oregon  # or choose closest to your users
+    rootDir: server

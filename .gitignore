@@ -1,0 +1,46 @@
+# ===========================
+# 🔐 SECURITY (Vital!)
+# ===========================
+.env
+.env.local
+.env.*
+*.env
+
+# ===========================
+# 🐍 PYTHON (Server)
+# ===========================
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+env/
+venv/
+.venv/
+pip-log.txt
+pip-delete-this-directory.txt
+
+# ===========================
+# 📱 NODE & EXPO (Mobile)
+# ===========================
+node_modules/
+.expo/
+dist/
+web-build/
+.jsc/
+.npm/
+
+# Logs
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+package-lock.json  # Optional: Keep this if you want to lock versions, but delete if it causes conflicts
+
+# ===========================
+# 💻 SYSTEM & IDE
+# ===========================
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
