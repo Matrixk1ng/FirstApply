@@ -1,61 +1,46 @@
 /**
  * FirstApply App Layout
  * =====================
- * Root layout for the Expo Router navigation.
- * 
- * This file handles:
- * 1. Notification permission requests
- * 2. Expo Push Token registration
- * 3. Notification response handling (opening job URLs)
+ * Root layout handling:
+ * 1. Authentication state
+ * 2. Push notification setup
+ * 3. Deep link handling for magic links
  */
 
 import { useEffect, useRef } from 'react';
-import { Stack } from 'expo-router';
+import { Stack, useRouter, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { Platform, Linking, Alert } from 'react-native';
+import { Platform, Linking, View, ActivityIndicator } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import * as Device from 'expo-device';
 import Constants from 'expo-constants';
+import { AuthProvider, useAuth } from '../lib/AuthContext';
+import { supabase } from '../lib/supabase';
 
-// API URL from environment variable
-// For Android Emulator: http://10.0.2.2:8000
-// For physical device: http://YOUR_IP:8000
-// For production: https://your-app.onrender.com
 const API_URL = process.env.EXPO_PUBLIC_API_URL || 'http://10.0.2.2:8000';
 
 /**
- * Configure how notifications are handled when app is in foreground
- * 
- * This tells Expo to:
- * - Show the notification alert
- * - Play sound
- * - Set badge (iOS)
+ * Configure notification behavior when app is in foreground
  */
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
-    shouldShowAlert: true,    // Show notification popup
-    shouldPlaySound: true,    // Play notification sound
-    shouldSetBadge: true,     // Update app badge (iOS)
+    shouldShowAlert: true,
+    shouldPlaySound: true,
+    shouldSetBadge: true,
   }),
 });
 
 /**
  * Register for push notifications and get Expo Push Token
- * 
- * @returns {Promise<string|null>} Expo Push Token or null if failed
  */
 async function registerForPushNotifications() {
   let token = null;
 
-  // Push notifications only work on physical devices
   if (!Device.isDevice) {
     console.log('[Notifications] Must use physical device for push notifications');
-    // For emulator testing, we'll still try to get the token
   }
 
-  // Check if we're on Android and set up the notification channel
   if (Platform.OS === 'android') {
-    // Android requires a notification channel for Android 8.0+
     await Notifications.setNotificationChannelAsync('default', {
       name: 'default',
       importance: Notifications.AndroidImportance.MAX,
@@ -64,35 +49,24 @@ async function registerForPushNotifications() {
     });
   }
 
-  // Check existing permission status
   const { status: existingStatus } = await Notifications.getPermissionsAsync();
   let finalStatus = existingStatus;
 
-  // Request permission if not already granted
   if (existingStatus !== 'granted') {
     const { status } = await Notifications.requestPermissionsAsync();
     finalStatus = status;
   }
 
-  // If permission denied, alert the user
   if (finalStatus !== 'granted') {
-    Alert.alert(
-      'Notifications Disabled',
-      'Enable notifications in settings to receive job alerts!',
-      [{ text: 'OK' }]
-    );
+    console.log('[Notifications] Permission not granted');
     return null;
   }
 
   try {
-    // Get the Expo Push Token
-    // This is the token we send to our backend
     const projectId = Constants.expoConfig?.extra?.eas?.projectId;
-    
     const tokenData = await Notifications.getExpoPushTokenAsync({
       projectId: projectId,
     });
-    
     token = tokenData.data;
     console.log('[Notifications] Expo Push Token:', token);
   } catch (error) {
@@ -103,9 +77,7 @@ async function registerForPushNotifications() {
 }
 
 /**
- * Send the push token to our backend for storage
- * 
- * @param {string} token - Expo Push Token
+ * Send push token to backend
  */
 async function registerTokenWithBackend(token) {
   if (!token) return;
@@ -113,9 +85,7 @@ async function registerTokenWithBackend(token) {
   try {
     const response = await fetch(`${API_URL}/register-token`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ token }),
     });
 
@@ -130,35 +100,47 @@ async function registerTokenWithBackend(token) {
 }
 
 /**
- * Root Layout Component
+ * Main Navigation Component (inside AuthProvider)
  */
-export default function RootLayout() {
-  // Ref to store notification response listener
+function RootLayoutNav() {
+  const { user, loading } = useAuth();
+  const router = useRouter();
+  const segments = useSegments();
   const notificationResponseListener = useRef();
 
+  console.log('[Auth] loading:', loading, 'user:', user?.email || 'null', 'segments:', segments);
+
+  // Handle auth-based routing
   useEffect(() => {
-    // Register for push notifications when app starts
+    if (loading) return;
+
+    const inAuthGroup = segments[0] === 'auth';
+
+    if (!user && !inAuthGroup) {
+      // Not logged in and not on auth screen -> redirect to login
+      console.log('[Auth] Redirecting to login');
+      router.replace('/auth/index');
+    } else if (user && inAuthGroup) {
+      // Logged in but on auth screen -> redirect to home
+      console.log('[Auth] Redirecting to home');
+      router.replace('/');
+    }
+  }, [user, loading, segments]);
+
+  // Setup push notifications
+  useEffect(() => {
     async function setupNotifications() {
       const token = await registerForPushNotifications();
       if (token) {
         await registerTokenWithBackend(token);
       }
     }
-
     setupNotifications();
 
-    /**
-     * Handle notification taps
-     * 
-     * When user taps a notification:
-     * 1. Get the job URL from notification data
-     * 2. Open it in the default browser
-     */
+    // Handle notification taps - open job URL
     notificationResponseListener.current = Notifications.addNotificationResponseReceivedListener(
       (response) => {
         const data = response.notification.request.content.data;
-        
-        // If notification contains a URL, open it in browser
         if (data?.url) {
           console.log('[Notification] Opening URL:', data.url);
           Linking.openURL(data.url).catch((err) => {
@@ -168,7 +150,6 @@ export default function RootLayout() {
       }
     );
 
-    // Cleanup listener on unmount
     return () => {
       if (notificationResponseListener.current) {
         Notifications.removeNotificationSubscription(notificationResponseListener.current);
@@ -176,31 +157,76 @@ export default function RootLayout() {
     };
   }, []);
 
+  // Handle deep links for magic link auth
+  useEffect(() => {
+    const handleDeepLink = async (url) => {
+      console.log('[DeepLink] Received:', url);
+      
+      if (url && url.includes('auth/callback')) {
+        const hashPart = url.split('#')[1];
+        if (hashPart) {
+          const params = new URLSearchParams(hashPart);
+          const accessToken = params.get('access_token');
+          const refreshToken = params.get('refresh_token');
+
+          if (accessToken && refreshToken) {
+            console.log('[DeepLink] Setting session from magic link');
+            const { error } = await supabase.auth.setSession({
+              access_token: accessToken,
+              refresh_token: refreshToken,
+            });
+            if (error) {
+              console.error('[DeepLink] Error setting session:', error);
+            }
+          }
+        }
+      }
+    };
+
+    Linking.getInitialURL().then((url) => {
+      if (url) handleDeepLink(url);
+    });
+
+    const subscription = Linking.addEventListener('url', (event) => {
+      handleDeepLink(event.url);
+    });
+
+    return () => subscription.remove();
+  }, []);
+
+  // Show loading screen while checking auth
+  if (loading) {
+    return (
+      <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: '#1a1a2e' }}>
+        <ActivityIndicator size="large" color="#fff" />
+      </View>
+    );
+  }
+
   return (
     <>
-      {/* Status bar styling */}
-      <StatusBar style="dark" />
-      
-      {/* Navigation stack */}
+      <StatusBar style="light" />
       <Stack
         screenOptions={{
-          headerStyle: {
-            backgroundColor: '#1a1a2e',
-          },
+          headerStyle: { backgroundColor: '#1a1a2e' },
           headerTintColor: '#ffffff',
-          headerTitleStyle: {
-            fontWeight: 'bold',
-          },
+          headerTitleStyle: { fontWeight: 'bold' },
         }}
       >
-        <Stack.Screen
-          name="index"
-          options={{
-            title: 'FirstApply',
-            headerTitleAlign: 'center',
-          }}
-        />
+        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+        <Stack.Screen name="auth/index" options={{ headerShown: false }} />
       </Stack>
     </>
+  );
+}
+
+/**
+ * Root Layout - Wraps everything in AuthProvider
+ */
+export default function RootLayout() {
+  return (
+    <AuthProvider>
+      <RootLayoutNav />
+    </AuthProvider>
   );
 }
