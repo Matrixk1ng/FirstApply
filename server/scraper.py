@@ -620,17 +620,37 @@ def scrape_jobs() -> int:
     # -------------------------------------------------------------------------
     print(f"\n[Scraper] Found {len(all_jobs)} total internships. Checking for new ones...")
     
+    new_jobs = []
     for job in all_jobs:
         # Check if we've already seen this job (by URL)
         if job_exists(job["url"]):
             continue
         
-        # New job! Save it and send notification
+        # New job! Save it
         print(f"\n  🆕 NEW: {job['company']} - {job['title']}")
         
         if insert_job(job["title"], job["company"], job["url"], job["posted_date"]):
+            new_jobs.append(job)
+
+    # Send notifications (limit to avoid spam)
+    if len(new_jobs) == 1:
+        # Single job - send specific notification
+        job = new_jobs[0]
+        send_notification(job["title"], job["company"], job["url"])
+    elif len(new_jobs) <= 3:
+        # 2-3 jobs - send each one
+        for job in new_jobs:
             send_notification(job["title"], job["company"], job["url"])
-            new_jobs_count += 1
+    elif len(new_jobs) > 3:
+        # Many jobs - send summary only
+        send_notification(
+            f"{len(new_jobs)} new internships posted!",
+            "Open FirstApply to view",
+            None
+        )
+
+    new_jobs_count = len(new_jobs)
+    
     
     # -------------------------------------------------------------------------
     # Summary

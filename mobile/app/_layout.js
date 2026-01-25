@@ -68,9 +68,9 @@ async function registerForPushNotifications() {
       projectId: projectId,
     });
     token = tokenData.data;
-    console.log('[Notifications] Expo Push Token:', token);
+    //console.log('[Notifications] Expo Push Token:', token);
   } catch (error) {
-    console.error('[Notifications] Error getting push token:', error);
+    //console.error('[Notifications] Error getting push token:', error);
   }
 
   return token;
@@ -108,8 +108,6 @@ function RootLayoutNav() {
   const segments = useSegments();
   const notificationResponseListener = useRef();
 
-  console.log('[Auth] loading:', loading, 'user:', user?.email || 'null', 'segments:', segments);
-
   // Handle auth-based routing
   useEffect(() => {
     if (loading) return;
@@ -119,7 +117,7 @@ function RootLayoutNav() {
     if (!user && !inAuthGroup) {
       // Not logged in and not on auth screen -> redirect to login
       console.log('[Auth] Redirecting to login');
-      router.replace('/auth');
+      router.replace('/auth/');
     } else if (user && inAuthGroup) {
       // Logged in but on auth screen -> redirect to home
       console.log('[Auth] Redirecting to home');
@@ -129,6 +127,7 @@ function RootLayoutNav() {
 
   // Setup push notifications
   useEffect(() => {
+    if (!user) return;
     async function setupNotifications() {
       const token = await registerForPushNotifications();
       if (token) {
@@ -142,9 +141,9 @@ function RootLayoutNav() {
       (response) => {
         const data = response.notification.request.content.data;
         if (data?.url) {
-          console.log('[Notification] Opening URL:', data.url);
+          //console.log('[Notification] Opening URL:', data.url);
           Linking.openURL(data.url).catch((err) => {
-            console.error('[Notification] Failed to open URL:', err);
+            //console.error('[Notification] Failed to open URL:', err);
           });
         }
       }
@@ -155,12 +154,12 @@ function RootLayoutNav() {
         Notifications.removeNotificationSubscription(notificationResponseListener.current);
       }
     };
-  }, []);
+  }, [user]);
 
   // Handle deep links for magic link auth
   useEffect(() => {
     const handleDeepLink = async (url) => {
-      console.log('[DeepLink] Received:', url);
+      //console.log('[DeepLink] Received:', url);
       
       if (url && url.includes('auth/callback')) {
         const hashPart = url.split('#')[1];
@@ -170,13 +169,13 @@ function RootLayoutNav() {
           const refreshToken = params.get('refresh_token');
 
           if (accessToken && refreshToken) {
-            console.log('[DeepLink] Setting session from magic link');
+            //console.log('[DeepLink] Setting session from magic link');
             const { error } = await supabase.auth.setSession({
               access_token: accessToken,
               refresh_token: refreshToken,
             });
             if (error) {
-              console.error('[DeepLink] Error setting session:', error);
+              //console.error('[DeepLink] Error setting session:', error);
             }
           }
         }
@@ -214,7 +213,7 @@ function RootLayoutNav() {
         }}
       >
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-        <Stack.Screen name="auth" options={{ headerShown: false }} />
+        <Stack.Screen name="auth/index" options={{ headerShown: false }} />
       </Stack>
     </>
   );
