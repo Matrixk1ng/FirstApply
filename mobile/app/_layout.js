@@ -119,7 +119,7 @@ function RootLayoutNav() {
     if (!user && !inAuthGroup) {
       // Not logged in and not on auth screen -> redirect to login
       console.log('[Auth] Redirecting to login');
-      router.replace('/auth/index');
+      router.replace('/auth');
     } else if (user && inAuthGroup) {
       // Logged in but on auth screen -> redirect to home
       console.log('[Auth] Redirecting to home');
@@ -214,7 +214,7 @@ function RootLayoutNav() {
         }}
       >
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-        <Stack.Screen name="auth/index" options={{ headerShown: false }} />
+        <Stack.Screen name="auth" options={{ headerShown: false }} />
       </Stack>
     </>
   );

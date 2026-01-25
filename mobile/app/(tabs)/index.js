@@ -290,11 +290,11 @@ const styles = StyleSheet.create({
   header: { paddingHorizontal: 8, paddingVertical: 12 },
   headerText: { fontSize: 14, color: '#666', fontWeight: '500' },
 
-  filterBar: { maxHeight: 50, backgroundColor: '#fff', borderBottomWidth: 1, borderBottomColor: '#e0e0e0' },
-  filterBarContent: { paddingHorizontal: 12, paddingVertical: 8 },
-  filterChip: { paddingHorizontal: 16, paddingVertical: 8, borderRadius: 20, backgroundColor: '#f0f0f0', marginRight: 8 },
+  filterBar: { backgroundColor: '#fff', borderBottomWidth: 1, borderBottomColor: '#e0e0e0',},
+  filterBarContent: { paddingHorizontal: 12, paddingVertical: 12, alignItems: 'center', },
+  filterChip: { paddingHorizontal: 16, paddingVertical: 8, borderRadius: 20, backgroundColor: '#f0f0f0', marginRight: 8, },
   filterChipActive: { backgroundColor: '#1a1a2e' },
-  filterChipText: { fontSize: 14, color: '#666', fontWeight: '500' },
+  filterChipText: { fontSize: 14, color: '#666', fontWeight: '500', lineHeight: 20, },
   filterChipTextActive: { color: '#fff' },
 
   card: {

@@ -14,16 +14,23 @@ The key insight: Companies post to their ATS first, THEN it propagates to
 LinkedIn/Indeed/GitHub repos. By hitting the ATS directly, you're first in line.
 """
 
+import os
 import requests
 import time
 import random
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import List, Dict, Optional
 from database import job_exists, insert_job, get_all_tokens
+from apify_client import ApifyClient
 
 # =============================================================================
 # CONFIGURATION
 # =============================================================================
+
+
+# Initialize the ApifyClient with your Apify API token
+apifyKEY = os.getenv("Apify-LinkedIn-KEY")
+client = ApifyClient(apifyKEY)
 
 # Expo Push Notification endpoint
 EXPO_PUSH_URL = "https://exp.host/--/api/v2/push/send"
@@ -577,7 +584,37 @@ def scrape_jobs() -> int:
             print(f"  ✓ {company}: {len(jobs)} internships")
             all_jobs.extend(jobs)
         time.sleep(random.uniform(0.1, 0.3))
-    
+    # -------------------------------------------------------------------------
+    # Scrape LinkedIN
+    # -------------------------------------------------------------------------
+    print(f"\n[Scraper] Scraping LinkedIN for internships...")
+    try:
+        run_input = {
+            "urls": ["https://www.linkedin.com/jobs/search?keywords=Software%20Engineer%20Intern&location=United%20States&geoId=103644278&f_E=1&f_TPR=r86400&sortBy=DD&position=1&pageNum=0"],
+            "count": 100,
+        }
+        run = client.actor("curious_coder/linkedin-jobs-scraper").call(run_input=run_input)
+       
+        dataset = client.dataset(run["defaultDatasetId"])
+        items = dataset.list_items().items
+        
+        for item in items:
+            title = item.get("title", "")
+            company = item.get("companyName", "")
+            job_url = item.get("applyUrl", "")
+            posted_date = item.get("postedAt", "")
+            
+            all_jobs.append({
+                "title": title,
+                "company": company,
+                "url": job_url,
+                "posted_date": posted_date,
+                "source": "linkedin",
+            })
+        
+        print(f"  ✓ LinkedIN: {len(items)} internships")
+    except Exception as e:
+        print(f"[LinkedIN] Error scraping LinkedIN: {e}")
     # -------------------------------------------------------------------------
     # Process and save new jobs
     # -------------------------------------------------------------------------
