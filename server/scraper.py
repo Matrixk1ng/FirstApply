@@ -9,24 +9,29 @@ WHY THIS APPROACH?
 2. NO RATE LIMITING: These are public APIs designed for job boards
 3. ACCURATE DATES: Real `updated_at` timestamps, not "2 days ago"
 4. SOURCE OF TRUTH: You're hitting the original source, not a delayed copy
-
-The key insight: Companies post to their ATS first, THEN it propagates to 
-LinkedIn/Indeed/GitHub repos. By hitting the ATS directly, you're first in line.
 """
 
 import os
 import requests
 import time
 import random
+import re
+import html
 from datetime import datetime
 from typing import List, Dict, Optional
 from database import job_exists, insert_job, get_all_tokens
 from apify_client import ApifyClient
 
+# Optional: BeautifulSoup for better HTML cleaning
+try:
+    from bs4 import BeautifulSoup
+    HAS_BS4 = True
+except ImportError:
+    HAS_BS4 = False
+
 # =============================================================================
 # CONFIGURATION
 # =============================================================================
-
 
 # Initialize the ApifyClient with your Apify API token
 apifyKEY = os.getenv("Apify-LinkedIn-KEY")
@@ -47,218 +52,120 @@ INTERN_KEYWORDS = ["intern", "internship", "co-op", "coop"]
 # =============================================================================
 # COMPANY LISTS BY ATS
 # =============================================================================
-# 
-# HOW TO FIND A COMPANY'S ATS:
-# 1. Go to their careers page
-# 2. Click on a job posting
-# 3. Check the URL:
-#    - boards.greenhouse.io/{company} or job-boards.greenhouse.io/{company} → Greenhouse
-#    - jobs.lever.co/{company} → Lever  
-#    - jobs.ashbyhq.com/{company} → Ashby
-#
-# HOW TO FIND THE BOARD TOKEN:
-# - Greenhouse: The {company} part of the URL (e.g., "stripe" from boards.greenhouse.io/stripe)
-# - Lever: Same as above (e.g., "netflix" from jobs.lever.co/netflix)
-# - Ashby: Same as above (e.g., "notion" from jobs.ashbyhq.com/notion)
-#
-# TIP: Focus on MID-TIER companies. FAANG gets 10,000+ applicants.
-#      Mid-tier tech companies (Series B-D startups, established but not hyped)
-#      often have great intern programs with way less competition.
 
 GREENHOUSE_COMPANIES = [
     # Tech - Mid Tier (Sweet Spot)
-    "webflow",
-    "figma",
-    "notion",
-    "airtable",
-    "canva",
-    "mongodb",
-    "datadog",
-    "twilio",
-    "plaid",
-    "gusto",
-    "brex",
-    "ramp",
-    "rippling",
-    "lattice",
-    "amplitude",
-    "mixpanel",
-    "segment",
-    "contentful",
-    "algolia",
-    "launchdarkly",
-    "snyk",
-    "grafana",
-    "hashicorp",
-    "cockroachlabs",
-    "timescale",
-    "planetscale",
-    "supabase",
-    "vercel",
-    "netlify",
-    "render",
-    
+    "webflow", "figma", "notion", "airtable", "canva", "mongodb", "datadog",
+    "twilio", "plaid", "gusto", "brex", "ramp", "rippling", "lattice",
+    "amplitude", "mixpanel", "segment", "contentful", "algolia", "launchdarkly",
+    "snyk", "grafana", "hashicorp", "cockroachlabs", "timescale", "planetscale",
+    "supabase", "vercel", "netlify", "render",
     # Fintech
-    "stripe",
-    "coinbase",
-    "robinhood", 
-    "chime",
-    "sofi",
-    "affirm",
-    "marqeta",
-    "plaid",
+    "stripe", "coinbase", "robinhood", "chime", "sofi", "affirm", "marqeta",
     "moderntreasury",
-    
     # E-commerce / Consumer
-    "instacart",
-    "doordash",
-    "grubhub",
-    "wayfair",
-    "etsy",
-    "poshmark",
-    "mercari",
-    "faire",
-    "goat",
-    "stockx",
-    
+    "instacart", "doordash", "grubhub", "wayfair", "etsy", "poshmark",
+    "mercari", "faire", "goat", "stockx",
     # Enterprise / B2B
-    "hubspot",
-    "zendesk",
-    "intercom",
-    "drift",
-    "gong",
-    "outreach",
-    "salesloft",
-    "clari",
-    "highspot",
-    
+    "hubspot", "zendesk", "intercom", "drift", "gong", "outreach",
+    "salesloft", "clari", "highspot",
     # Health Tech
-    "oscar",
-    "ro",
-    "hims",
-    "nurx",
-    "cerebral",
-    "headspace",
-    "calm",
-    
+    "oscar", "ro", "hims", "nurx", "cerebral", "headspace", "calm",
     # Gaming / Media
-    "discord",
-    "roblox",
-    "epicgames",
-    "unity",
-    
+    "discord", "roblox", "epicgames", "unity",
     # AI / ML
-    "anthropic",
-    "openai",
-    "cohere",
-    "huggingface",
-    "scale",
-    "labelbox",
+    "anthropic", "openai", "cohere", "huggingface", "scale", "labelbox",
     "weights-and-biases",
-    
-    # Trading (Competitive but good pay)
-    "imc",
-    "citadel",
-    "twosigma",
-    "janestreet",
-    "hudsonrivertrading",
+    # Trading
+    "imc", "citadel", "twosigma", "janestreet", "hudsonrivertrading",
 ]
 
 LEVER_COMPANIES = [
-    # Tech
-    "netflix",
-    "figma",
-    "anduril",
-    "shieldai",
-    "relativityspace",
-    "astranis",
-    "boom",
-    "jobyaviation",
-    "zipline",
-    "nuro",
-    "cruise",
-    "aurora",
-    "waymo",  
-    "weride",
-    
-    # Startups
-    "brilliant",
-    "replit",
-    "retool",
-    "linear",
-    "raycast",
-    "superhuman",
-    "coda",
-    "loom",
-    "miro",
-    "clickup",
-    "monday",
-    
-    # Fintech
-    "mercury",
-    "ramp",
-    "brex",
-    "carta",
-    "pilot",
-    
-    # Enterprise
-    "databricks",
-    "snowflake",
-    "dbt-labs",
-    "fivetran",
-    "airbyte",
-    
-    # Gaming
-    "riotgames",
-    "epicgames",
-    
-    # Defense Tech
-    "palantir",
-    "anduril",
-    "shieldai",
-    
-    # Other
-    "reddit",
-    "pinterest",
-    "snap",
-    "spotify",
-    "duolingo",
+    "netflix", "figma", "anduril", "shieldai", "relativityspace", "astranis",
+    "boom", "jobyaviation", "zipline", "nuro", "cruise", "aurora", "waymo",
+    "weride", "brilliant", "replit", "retool", "linear", "raycast",
+    "superhuman", "coda", "loom", "miro", "clickup", "monday", "mercury",
+    "ramp", "brex", "carta", "pilot", "databricks", "snowflake", "dbt-labs",
+    "fivetran", "airbyte", "riotgames", "epicgames", "palantir", "anduril",
+    "shieldai", "reddit", "pinterest", "snap", "spotify", "duolingo",
 ]
 
 ASHBY_COMPANIES = [
-    # Ashby is popular with newer, well-funded startups
-    "anthropic",
-    "notion",
-    "figma",
-    "linear",
-    "vercel",
-    "supabase",
-    "resend",
-    "cal",
-    "posthog",
-    "dagster",
-    "prefect",
-    "modal",
-    "replicate",
-    "perplexity",
-    "cursor",
-    "codeium",
-    "sourcegraph",
-    "gitpod",
-    "railway",
-    "render",
-    "fly",
-    "deno",
-    "bun",
-    "prisma",
-    "planetscale",
-    "neon",
-    "turso",
-    "upstash",
-    "inngest",
-    "trigger",
-    "temporal",
+    "anthropic", "notion", "figma", "linear", "vercel", "supabase", "resend",
+    "cal", "posthog", "dagster", "prefect", "modal", "replicate", "perplexity",
+    "cursor", "codeium", "sourcegraph", "gitpod", "railway", "render", "fly",
+    "deno", "bun", "prisma", "planetscale", "neon", "turso", "upstash",
+    "inngest", "trigger", "temporal",
 ]
+
+
+# =============================================================================
+# HTML CLEANING UTILITIES
+# =============================================================================
+
+def clean_html(html_content: str) -> str:
+    """
+    Convert HTML job description to clean readable text.
+    """
+    if not html_content:
+        return ""
+    
+    text = html_content
+    
+    # Try BeautifulSoup first (best results)
+    try:
+        from bs4 import BeautifulSoup
+        soup = BeautifulSoup(text, 'html.parser')
+        text = soup.get_text(separator=' ')
+    except:
+        # Fallback: aggressive regex cleaning
+        # Remove script and style tags with content
+        text = re.sub(r'<script[^>]*>.*?</script>', '', text, flags=re.DOTALL | re.IGNORECASE)
+        text = re.sub(r'<style[^>]*>.*?</style>', '', text, flags=re.DOTALL | re.IGNORECASE)
+        
+        # Replace block elements with newlines
+        text = re.sub(r'<br\s*/?>', '\n', text, flags=re.IGNORECASE)
+        text = re.sub(r'</(p|div|h[1-6]|li|tr)>', '\n', text, flags=re.IGNORECASE)
+        
+        # Remove ALL tags (anything between < and >)
+        text = re.sub(r'<[^>]+>', '', text)
+    
+    # Decode HTML entities
+    text = html.unescape(text)
+    
+    # Clean up whitespace
+    text = re.sub(r'[ \t]+', ' ', text)
+    text = re.sub(r'\n[ \t]+', '\n', text)
+    text = re.sub(r'[ \t]+\n', '\n', text)
+    text = re.sub(r'\n{3,}', '\n\n', text)
+    text = text.strip()
+    
+    # Truncate if too long
+    
+    return text
+
+
+def extract_salary(description: str) -> Optional[str]:
+    """
+    Try to extract salary/compensation info from description.
+    Returns salary string or None.
+    """
+    if not description:
+        return None
+    
+    # Common salary patterns
+    patterns = [
+        r'\$[\d,]+(?:\s*-\s*\$?[\d,]+)?(?:\s*(?:per|/)\s*(?:hour|hr|year|yr|annually))?',
+        r'[\d,]+(?:\s*-\s*[\d,]+)?\s*(?:USD|per hour|/hr|/hour|per year|/year)',
+        r'(?:salary|compensation|pay)[\s:]+\$?[\d,]+(?:\s*-\s*\$?[\d,]+)?',
+    ]
+    
+    for pattern in patterns:
+        match = re.search(pattern, description, re.IGNORECASE)
+        if match:
+            return match.group(0).strip()
+    
+    return None
 
 
 # =============================================================================
@@ -266,11 +173,7 @@ ASHBY_COMPANIES = [
 # =============================================================================
 
 def send_notification(job_title: str, company: str, url: str) -> int:
-    """
-    Send push notification to all registered devices.
-    
-    Returns number of notifications sent.
-    """
+    """Send push notification to all registered devices."""
     tokens = get_all_tokens()
     if not tokens:
         print(f"[Notify] No tokens registered, skipping notification")
@@ -289,7 +192,6 @@ def send_notification(job_title: str, company: str, url: str) -> int:
             }
             response = requests.post(EXPO_PUSH_URL, json=payload, timeout=10)
             
-            # Check for invalid tokens
             if response.ok:
                 data = response.json()
                 if "data" in data and data["data"].get("status") == "error":
@@ -347,9 +249,9 @@ def scrape_greenhouse(company: str) -> List[Dict]:
     Scrape jobs from a Greenhouse job board.
     
     API Docs: https://developers.greenhouse.io/job-board.html
-    Endpoint: GET https://boards-api.greenhouse.io/v1/boards/{board_token}/jobs
+    Endpoint: GET https://boards-api.greenhouse.io/v1/boards/{board_token}/jobs?content=true
     
-    Returns list of job dicts: {title, company, url, posted_date, source}
+    The content=true parameter includes job descriptions.
     """
     jobs = []
     url = f"https://boards-api.greenhouse.io/v1/boards/{company}/jobs?content=true"
@@ -358,7 +260,6 @@ def scrape_greenhouse(company: str) -> List[Dict]:
         response = requests.get(url, headers=HEADERS, timeout=15)
         
         if response.status_code == 404:
-            # Company doesn't exist or has no public board
             return []
         
         if response.status_code != 200:
@@ -370,14 +271,23 @@ def scrape_greenhouse(company: str) -> List[Dict]:
         for job in data.get("jobs", []):
             title = job.get("title", "")
             
-            # Filter for internships only
             if not is_internship(title):
                 continue
             
             job_url = job.get("absolute_url", "")
             updated_at = job.get("updated_at", "")
             
-            # Parse the date for display
+            # Get description HTML and clean it
+            description_html = job.get("content", "")
+            description = clean_html(description_html)
+            
+            # Try to extract salary from description
+            salary = extract_salary(description)
+            
+            # Get location
+            location = job.get("location", {}).get("name", "")
+            
+            # Parse the date
             posted_date = "Recently"
             if updated_at:
                 try:
@@ -391,6 +301,9 @@ def scrape_greenhouse(company: str) -> List[Dict]:
                 "company": company.replace("-", " ").title(),
                 "url": job_url,
                 "posted_date": posted_date,
+                "description": description,
+                "location": location,
+                "salary": salary,
                 "source": "greenhouse",
             })
         
@@ -410,8 +323,6 @@ def scrape_lever(company: str) -> List[Dict]:
     
     API Docs: https://github.com/lever/postings-api
     Endpoint: GET https://api.lever.co/v0/postings/{company}
-    
-    Returns list of job dicts: {title, company, url, posted_date, source}
     """
     jobs = []
     url = f"https://api.lever.co/v0/postings/{company}?mode=json"
@@ -431,12 +342,35 @@ def scrape_lever(company: str) -> List[Dict]:
         for job in data:
             title = job.get("text", "")
             
-            # Filter for internships only
             if not is_internship(title):
                 continue
             
             job_url = job.get("hostedUrl", "")
             created_at = job.get("createdAt", 0)
+            
+            # Lever has descriptionPlain (no HTML) and description (with HTML)
+            # Prefer descriptionPlain when available
+            description = job.get("descriptionPlain", "")
+            
+            # If no plain description, fall back to cleaning HTML
+            if not description:
+                description_html = job.get("description", "")
+                description = clean_html(description_html)
+            
+            # Also get lists (requirements, responsibilities, etc.)
+            lists = job.get("lists", [])
+            for lst in lists:
+                list_title = lst.get("text", "")
+                list_content = lst.get("content", "")
+                if list_title and list_content:
+                    # Clean list content and append
+                    clean_content = clean_html(list_content)
+                    description += f"\n\n{list_title}\n{clean_content}"
+            salary = extract_salary(description)
+            
+            # Get location from categories
+            categories = job.get("categories", {})
+            location = categories.get("location", "")
             
             # Lever uses milliseconds timestamp
             posted_date = "Recently"
@@ -452,6 +386,9 @@ def scrape_lever(company: str) -> List[Dict]:
                 "company": company.replace("-", " ").title(),
                 "url": job_url,
                 "posted_date": posted_date,
+                "description": description,
+                "location": location,
+                "salary": salary,
                 "source": "lever",
             })
         
@@ -471,8 +408,6 @@ def scrape_ashby(company: str) -> List[Dict]:
     
     API Docs: https://developers.ashbyhq.com/docs/public-job-posting-api
     Endpoint: GET https://api.ashbyhq.com/posting-api/job-board/{company}
-    
-    Returns list of job dicts: {title, company, url, posted_date, source}
     """
     jobs = []
     url = f"https://api.ashbyhq.com/posting-api/job-board/{company}?includeCompensation=true"
@@ -492,12 +427,26 @@ def scrape_ashby(company: str) -> List[Dict]:
         for job in data.get("jobs", []):
             title = job.get("title", "")
             
-            # Filter for internships only
             if not is_internship(title):
                 continue
             
             job_url = job.get("jobUrl", "")
             published_at = job.get("publishedAt", "")
+            
+            # Get description
+            description_html = job.get("descriptionHtml", "") or job.get("description", "")
+            description = clean_html(description_html)
+            
+            # Get compensation
+            comp = job.get("compensation", {})
+            salary = None
+            if comp:
+                salary = comp.get("compensationTierSummary", "")
+            if not salary:
+                salary = extract_salary(description)
+            
+            # Get location
+            location = job.get("location", "")
             
             # Parse the date
             posted_date = "Recently"
@@ -508,19 +457,18 @@ def scrape_ashby(company: str) -> List[Dict]:
                 except:
                     posted_date = published_at[:10] if len(published_at) >= 10 else "Recently"
             
-            # Get compensation if available
-            comp = job.get("compensation", {})
-            comp_summary = comp.get("compensationTierSummary", "") if comp else ""
-            
             display_title = title
-            if comp_summary:
-                display_title = f"{title} ({comp_summary})"
+            if salary:
+                display_title = f"{title} ({salary})"
             
             jobs.append({
                 "title": display_title,
                 "company": company.replace("-", " ").title(),
                 "url": job_url,
                 "posted_date": posted_date,
+                "description": description,
+                "location": location,
+                "salary": salary,
                 "source": "ashby",
             })
         
@@ -544,28 +492,22 @@ def scrape_jobs() -> int:
     
     Returns: Number of NEW jobs found and saved.
     """
-    new_jobs_count = 0
     all_jobs = []
     
     print(f"\n{'='*60}")
     print(f"[Scraper] Starting scrape at {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
     print(f"{'='*60}")
     
-    # -------------------------------------------------------------------------
-    # Scrape Greenhouse companies
-    # -------------------------------------------------------------------------
+    # Scrape Greenhouse
     print(f"\n[Scraper] Scraping {len(GREENHOUSE_COMPANIES)} Greenhouse companies...")
     for company in GREENHOUSE_COMPANIES:
         jobs = scrape_greenhouse(company)
         if jobs:
             print(f"  ✓ {company}: {len(jobs)} internships")
             all_jobs.extend(jobs)
-        # Small delay to be respectful (though not strictly necessary)
         time.sleep(random.uniform(0.1, 0.3))
     
-    # -------------------------------------------------------------------------
-    # Scrape Lever companies
-    # -------------------------------------------------------------------------
+    # Scrape Lever
     print(f"\n[Scraper] Scraping {len(LEVER_COMPANIES)} Lever companies...")
     for company in LEVER_COMPANIES:
         jobs = scrape_lever(company)
@@ -574,9 +516,7 @@ def scrape_jobs() -> int:
             all_jobs.extend(jobs)
         time.sleep(random.uniform(0.1, 0.3))
     
-    # -------------------------------------------------------------------------
-    # Scrape Ashby companies
-    # -------------------------------------------------------------------------
+    # Scrape Ashby
     print(f"\n[Scraper] Scraping {len(ASHBY_COMPANIES)} Ashby companies...")
     for company in ASHBY_COMPANIES:
         jobs = scrape_ashby(company)
@@ -584,77 +524,83 @@ def scrape_jobs() -> int:
             print(f"  ✓ {company}: {len(jobs)} internships")
             all_jobs.extend(jobs)
         time.sleep(random.uniform(0.1, 0.3))
-    # -------------------------------------------------------------------------
-    # Scrape LinkedIN
-    # -------------------------------------------------------------------------
-    print(f"\n[Scraper] Scraping LinkedIN for internships...")
+    
+    # Scrape LinkedIn
+    print(f"\n[Scraper] Scraping LinkedIn for internships...")
     try:
         run_input = {
             "urls": ["https://www.linkedin.com/jobs/search?keywords=Software%20Engineer%20Intern&location=United%20States&geoId=103644278&f_E=1&f_TPR=r86400&sortBy=DD&position=1&pageNum=0"],
             "count": 100,
         }
         run = client.actor("curious_coder/linkedin-jobs-scraper").call(run_input=run_input)
-       
+        
         dataset = client.dataset(run["defaultDatasetId"])
         items = dataset.list_items().items
         
         for item in items:
             title = item.get("title", "")
             company = item.get("companyName", "")
-            job_url = item.get("applyUrl", "")
+            job_url = item.get("applyUrl", "") or item.get("jobUrl", "")
             posted_date = item.get("postedAt", "")
-            
+            description = item.get("descriptionText", "")
+            location = item.get("location", "")
+            salary = item.get("salary", "") or extract_salary(description)
+            if company == "Lensa" or company == "lensa":
+                continue 
             all_jobs.append({
                 "title": title,
                 "company": company,
                 "url": job_url,
                 "posted_date": posted_date,
+                "description": clean_html(description) if description else "",
+                "location": location,
+                "salary": salary,
                 "source": "linkedin",
             })
         
-        print(f"  ✓ LinkedIN: {len(items)} internships")
+        print(f"  ✓ LinkedIn: {len(items)} internships")
     except Exception as e:
-        print(f"[LinkedIN] Error scraping LinkedIN: {e}")
-    # -------------------------------------------------------------------------
+        print(f"[LinkedIn] Error scraping LinkedIn: {e}")
+    
     # Process and save new jobs
-    # -------------------------------------------------------------------------
     print(f"\n[Scraper] Found {len(all_jobs)} total internships. Checking for new ones...")
     
     new_jobs = []
     for job in all_jobs:
-        # Check if we've already seen this job (by URL)
         if job_exists(job["url"]):
             continue
         
-        # New job! Save it
         print(f"\n  🆕 NEW: {job['company']} - {job['title']}")
         
-        if insert_job(job["title"], job["company"], job["url"], job["posted_date"]):
+        # Insert with description
+        if insert_job(
+            job["title"], 
+            job["company"], 
+            job["url"], 
+            job["posted_date"],
+            job.get("description", ""),
+            job.get("location", ""),
+            job.get("salary", ""),
+            job.get("source", ""),
+        ):
             new_jobs.append(job)
-
+    
     # Send notifications (limit to avoid spam)
     if len(new_jobs) == 1:
-        # Single job - send specific notification
         job = new_jobs[0]
         send_notification(job["title"], job["company"], job["url"])
     elif len(new_jobs) <= 3:
-        # 2-3 jobs - send each one
         for job in new_jobs:
             send_notification(job["title"], job["company"], job["url"])
     elif len(new_jobs) > 3:
-        # Many jobs - send summary only
         send_notification(
             f"{len(new_jobs)} new internships posted!",
             "Open FirstApply to view",
             None
         )
-
+    
     new_jobs_count = len(new_jobs)
     
-    
-    # -------------------------------------------------------------------------
-    # Summary
-    # -------------------------------------------------------------------------
     print(f"\n{'='*60}")
     print(f"[Scraper] Complete! Found {new_jobs_count} NEW internships.")
     print(f"[Scraper] Total companies scraped: {len(GREENHOUSE_COMPANIES) + len(LEVER_COMPANIES) + len(ASHBY_COMPANIES)}")
@@ -668,15 +614,7 @@ def scrape_jobs() -> int:
 # =============================================================================
 
 def get_company_jobs(company: str, ats: str = "greenhouse") -> List[Dict]:
-    """
-    Get jobs from a specific company. Useful for testing.
-    
-    Args:
-        company: Company board token (e.g., "stripe", "netflix")
-        ats: One of "greenhouse", "lever", "ashby"
-    
-    Returns: List of job dicts
-    """
+    """Get jobs from a specific company. Useful for testing."""
     scrapers = {
         "greenhouse": scrape_greenhouse,
         "lever": scrape_lever,
@@ -691,14 +629,7 @@ def get_company_jobs(company: str, ats: str = "greenhouse") -> List[Dict]:
 
 
 def discover_company_ats(career_page_url: str) -> Optional[str]:
-    """
-    Try to discover which ATS a company uses from their careers page URL.
-    
-    Args:
-        career_page_url: URL like "https://boards.greenhouse.io/stripe"
-    
-    Returns: "greenhouse", "lever", "ashby", or None
-    """
+    """Try to discover which ATS a company uses from their careers page URL."""
     url_lower = career_page_url.lower()
     
     if "greenhouse.io" in url_lower:
@@ -708,38 +639,24 @@ def discover_company_ats(career_page_url: str) -> Optional[str]:
     elif "ashbyhq.com" in url_lower:
         return "ashby"
     elif "workday" in url_lower:
-        return "workday"  # Not currently supported
+        return "workday"
     else:
         return None
 
 
-# =============================================================================
-# CLI / TESTING
-# =============================================================================
-
 if __name__ == "__main__":
-    """
-    Run directly for testing:
-        python scraper.py
-    """
     print("FirstApply Multi-ATS Scraper")
     print("="*40)
     
-    # Test individual company
-    print("\nTesting Greenhouse (Stripe):")
+    # Test with description
+    print("\nTesting Greenhouse (Stripe) with description:")
     jobs = get_company_jobs("stripe", "greenhouse")
-    for j in jobs[:3]:
-        print(f"  - {j['title']}")
-    
-    print("\nTesting Lever (Netflix):")
-    jobs = get_company_jobs("netflix", "lever")
-    for j in jobs[:3]:
-        print(f"  - {j['title']}")
-    
-    print("\nTesting Ashby (Linear):")
-    jobs = get_company_jobs("linear", "ashby")
-    for j in jobs[:3]:
-        print(f"  - {j['title']}")
+    if jobs:
+        j = jobs[0]
+        print(f"  Title: {j['title']}")
+        print(f"  Location: {j.get('location', 'N/A')}")
+        print(f"  Salary: {j.get('salary', 'N/A')}")
+        print(f"  Description preview: {j.get('description', '')[:200]}...")
     
     print("\n" + "="*40)
     print("To run full scrape, call scrape_jobs()")

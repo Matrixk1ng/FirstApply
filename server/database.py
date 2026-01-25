@@ -1,172 +1,121 @@
 """
-FirstApply Database Module
-==========================
-Handles all Supabase database operations for jobs and user tokens.
-
-Supabase Setup Instructions:
-1. Go to https://app.supabase.com and create a project
-2. In SQL Editor, run the CREATE TABLE commands from README.md
-3. Get credentials from Settings → API
-4. Add to your .env file
+Database module for FirstApply
+==============================
+Handles all Supabase database operations.
 """
 
 import os
-from dotenv import load_dotenv
 from supabase import create_client, Client
+from dotenv import load_dotenv
 
-# Load environment variables from .env file
 load_dotenv()
 
-# Initialize Supabase client
-# These values come from your Supabase project dashboard
 SUPABASE_URL = os.getenv("SUPABASE_URL")
 SUPABASE_KEY = os.getenv("SUPABASE_KEY")
 
-# Validate that credentials are set
-if not SUPABASE_URL or not SUPABASE_KEY:
-    raise ValueError(
-        "Missing Supabase credentials! "
-        "Set SUPABASE_URL and SUPABASE_KEY in your .env file. "
-        "Get these from: https://app.supabase.com → Project → Settings → API"
-    )
-
-# Create the Supabase client instance
 supabase: Client = create_client(SUPABASE_URL, SUPABASE_KEY)
 
 
 # =============================================================================
-# JOB FUNCTIONS
+# JOBS TABLE
 # =============================================================================
 
 def job_exists(url: str) -> bool:
-    """
-    Check if a job URL already exists in the database.
-    
-    Used to prevent duplicate job entries when scraping.
-    The 'url' column has a UNIQUE constraint, so we check before inserting.
-    
-    Args:
-        url: The job posting URL to check
-        
-    Returns:
-        True if job exists, False otherwise
-    """
+    """Check if a job with this URL already exists."""
     try:
-        response = supabase.table("jobs").select("id").eq("url", url).execute()
-        return len(response.data) > 0
+        result = supabase.table("jobs").select("id").eq("url", url).execute()
+        return len(result.data) > 0
     except Exception as e:
-        print(f"[Database] Error checking job existence: {e}")
+        print(f"[DB] Error checking job: {e}")
         return False
 
 
-def insert_job(title: str, company: str, url: str, posted_date: str = None) -> bool:
-    """
-    Insert a new job into the database.
-    
-    Args:
-        title: Job title
-        company: Company name
-        url: Job posting URL (must be unique)
-        posted_date: When the job was posted (optional)
-        
-    Returns:
-        True if inserted successfully, False otherwise
-    """
+def insert_job(title: str, company: str, url: str, posted_date: str, 
+               description: str = "", location: str = "", salary: str = "", source: str = "") -> bool:
+    """Insert a new job into the database."""
     try:
-        job_data = {
+        supabase.table("jobs").insert({
             "title": title,
             "company": company,
             "url": url,
-            "posted_date": posted_date
-        }
-        supabase.table("jobs").insert(job_data).execute()
-        print(f"[Database] Inserted job: {title} at {company}")
+            "posted_date": posted_date,
+            "description": description or "",
+            "location": location or "",
+            "salary": salary or "",
+            "source": source or ""
+        }).execute()
         return True
     except Exception as e:
-        print(f"[Database] Error inserting job: {e}")
+        print(f"[DB] Error inserting job: {e}")
         return False
 
 
-def get_all_jobs() -> list:
-    """
-    Retrieve all jobs from the database, newest first.
-    
-    Returns:
-        List of job dictionaries, ordered by created_at DESC
-    """
+def get_all_jobs():
+    """Get all jobs, newest first."""
     try:
-        response = supabase.table("jobs").select("*").order("created_at", desc=True).execute()
-        return response.data
+        result = supabase.table("jobs").select("*").order("created_at", desc=True).execute()
+        return result.data
     except Exception as e:
-        print(f"[Database] Error fetching jobs: {e}")
+        print(f"[DB] Error fetching jobs: {e}")
         return []
 
 
+def get_job_by_url(url: str):
+    """Get a single job by URL."""
+    try:
+        result = supabase.table("jobs").select("*").eq("url", url).single().execute()
+        return result.data
+    except Exception as e:
+        print(f"[DB] Error fetching job: {e}")
+        return None
+
+
+def get_job_by_id(job_id: int):
+    """Get a single job by ID."""
+    try:
+        result = supabase.table("jobs").select("*").eq("id", job_id).single().execute()
+        return result.data
+    except Exception as e:
+        print(f"[DB] Error fetching job: {e}")
+        return None
+
+
 # =============================================================================
-# USER TOKEN FUNCTIONS
+# PUSH TOKENS TABLE
 # =============================================================================
 
 def save_token(token: str) -> bool:
-    """
-    Save an Expo Push Token to the database.
-    
-    Uses UPSERT to prevent duplicates - if token exists, it's updated.
-    This is called when the mobile app registers for push notifications.
-    
-    Args:
-        token: Expo Push Token (format: ExponentPushToken[xxx])
-        
-    Returns:
-        True if saved successfully, False otherwise
-    """
+    """Save a push notification token."""
     try:
-        # Upsert: Insert if not exists, update if exists
-        # on_conflict="expo_push_token" requires the column to have a UNIQUE constraint
-        supabase.table("users").upsert(
-            {"expo_push_token": token},
-            on_conflict="expo_push_token"
-        ).execute()
-        print(f"[Database] Saved token: {token[:30]}...")
+        # Check if token already exists
+        existing = supabase.table("users").select("id").eq("expo_push_token", token).execute()
+        if existing.data:
+            return True  # Already saved
+        
+        supabase.table("users").insert({
+            "expo_push_token": token
+        }).execute()
         return True
     except Exception as e:
-        print(f"[Database] Error saving token: {e}")
+        print(f"[DB] Error saving token: {e}")
         return False
 
 
-def get_all_tokens() -> list:
-    """
-    Get all registered Expo Push Tokens.
-    
-    Used when sending notifications to all users.
-    
-    Returns:
-        List of token strings
-    """
+def get_all_tokens():
+    """Get all push notification tokens."""
     try:
-        response = supabase.table("users").select("expo_push_token").execute()
-        return [user["expo_push_token"] for user in response.data]
+        result = supabase.table("users").select("expo_push_token").execute()
+        return [row["expo_push_token"] for row in result.data if row.get("expo_push_token")]
     except Exception as e:
-        print(f"[Database] Error fetching tokens: {e}")
+        print(f"[DB] Error fetching tokens: {e}")
         return []
 
 
 def delete_token(token: str) -> bool:
-    """
-    Remove an invalid/expired token from the database.
-    
-    Called when Expo Push API returns "DeviceNotRegistered" error.
-    This keeps our database clean of stale tokens.
-    
-    Args:
-        token: The invalid Expo Push Token to remove
-        
-    Returns:
-        True if deleted successfully, False otherwise
-    """
+    """Delete a push notification token."""
     try:
         supabase.table("users").delete().eq("expo_push_token", token).execute()
-        print(f"[Database] Deleted invalid token: {token[:30]}...")
         return True
     except Exception as e:
-        print(f"[Database] Error deleting token: {e}")
+        print(f"[DB] Error deleting token: {e}")
         return False

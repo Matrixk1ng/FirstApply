@@ -1,28 +1,42 @@
 /**
  * Feed Screen
  * ============
- * Shows new internships, tracks applied/dismissed in Supabase.
+ * Main job feed with category filters.
+ * Tapping a job navigates to detail page.
  */
 
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import {
   View,
   Text,
   FlatList,
-  ScrollView,
-  StyleSheet,
   TouchableOpacity,
+  StyleSheet,
   RefreshControl,
-  Linking,
   ActivityIndicator,
-  Modal,
-  AppState,
 } from 'react-native';
+import { useRouter } from 'expo-router';
 import { useUserJobs } from '../../lib/useUserJobs';
 
 const API_URL = process.env.EXPO_PUBLIC_API_URL || 'http://10.0.2.2:8000';
 
-const FILTER_OPTIONS = [
+// Strip HTML tags for display (safety net)
+const stripHtml = (text) => {
+  if (!text) return '';
+  return text
+    .replace(/<[^>]*>/g, '')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/\s+/g, ' ')
+    .trim();
+};
+
+// Category filters
+const CATEGORIES = [
   { key: 'all', label: 'All' },
   { key: 'software', label: 'Software' },
   { key: 'data', label: 'Data' },
@@ -32,142 +46,39 @@ const FILTER_OPTIONS = [
   { key: 'finance', label: 'Finance' },
 ];
 
-function JobCard({ job, onPress }) {
-  return (
-    <TouchableOpacity style={styles.card} onPress={onPress} activeOpacity={0.7}>
-      <Text style={styles.title} numberOfLines={2}>{job.title}</Text>
-      <Text style={styles.company} numberOfLines={1}>{job.company}</Text>
-      {job.posted_date && <Text style={styles.date}>{job.posted_date}</Text>}
-    </TouchableOpacity>
-  );
-}
-
-function FilterBar({ activeFilter, onFilterChange }) {
-  return (
-    <ScrollView
-      horizontal
-      showsHorizontalScrollIndicator={false}
-      style={styles.filterBar}
-      contentContainerStyle={styles.filterBarContent}
-    >
-      {FILTER_OPTIONS.map((filter) => (
-        <TouchableOpacity
-          key={filter.key}
-          style={[styles.filterChip, activeFilter === filter.key && styles.filterChipActive]}
-          onPress={() => onFilterChange(filter.key)}
-        >
-          <Text style={[styles.filterChipText, activeFilter === filter.key && styles.filterChipTextActive]}>
-            {filter.label}
-          </Text>
-        </TouchableOpacity>
-      ))}
-    </ScrollView>
-  );
-}
-
-function ActionModal({ visible, job, onApplied, onDismiss, onCancel, loading }) {
-  if (!job) return null;
-
-  return (
-    <Modal visible={visible} transparent animationType="fade">
-      <View style={styles.modalOverlay}>
-        <View style={styles.modalContent}>
-          <Text style={styles.modalTitle}>How'd it go?</Text>
-          <Text style={styles.modalSubtitle} numberOfLines={2}>
-            {job.title} at {job.company}
-          </Text>
-
-          <TouchableOpacity 
-            style={[styles.modalButtonApplied, loading && styles.modalButtonDisabled]} 
-            onPress={onApplied}
-            disabled={loading}
-          >
-            {loading ? (
-              <ActivityIndicator color="#fff" size="small" />
-            ) : (
-              <Text style={styles.modalButtonText}>✅ I Applied</Text>
-            )}
-          </TouchableOpacity>
-
-          <TouchableOpacity 
-            style={[styles.modalButtonDismiss, loading && styles.modalButtonDisabled]} 
-            onPress={onDismiss}
-            disabled={loading}
-          >
-            <Text style={styles.modalButtonTextDark}>❌ Not Interested</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity style={styles.modalButtonCancel} onPress={onCancel} disabled={loading}>
-            <Text style={styles.modalButtonTextCancel}>Still Looking</Text>
-          </TouchableOpacity>
-        </View>
-      </View>
-    </Modal>
-  );
-}
-
-function EmptyState({ message }) {
-  return (
-    <View style={styles.emptyContainer}>
-      <Text style={styles.emptyIcon}>📭</Text>
-      <Text style={styles.emptyTitle}>{message || 'No internships yet'}</Text>
-      <Text style={styles.emptySubtitle}>Check back soon!</Text>
-    </View>
-  );
-}
+// Source filters
+const SOURCES = [
+  { key: 'all', label: 'All Sources' },
+  { key: 'greenhouse', label: 'Greenhouse' },
+  { key: 'lever', label: 'Lever' },
+  { key: 'ashby', label: 'Ashby' },
+  { key: 'linkedin', label: 'LinkedIn' },
+];
 
 export default function FeedScreen() {
+  const router = useRouter();
+  const { appliedUrls, dismissedUrls } = useUserJobs();
+  
   const [jobs, setJobs] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [activeFilter, setActiveFilter] = useState('all');
+  const [selectedCategory, setSelectedCategory] = useState('all');
+  const [selectedSource, setSelectedSource] = useState('all');
 
-  // Modal state
-  const [modalVisible, setModalVisible] = useState(false);
-  const [pendingJob, setPendingJob] = useState(null);
-  const [modalLoading, setModalLoading] = useState(false);
-
-  // Track opened job and app state
-  const appState = useRef(AppState.currentState);
-  const openedJob = useRef(null);
-
-  // Supabase job tracking
-  const { appliedUrls, dismissedUrls, markApplied, markDismissed, refresh: refreshUserJobs } = useUserJobs();
-
-  // Listen for app returning from background
-  useEffect(() => {
-    const subscription = AppState.addEventListener('change', handleAppStateChange);
-    return () => subscription.remove();
-  }, []);
-
-  const handleAppStateChange = (nextAppState) => {
-    if (appState.current.match(/inactive|background/) && nextAppState === 'active') {
-      if (openedJob.current) {
-        setPendingJob(openedJob.current);
-        setModalVisible(true);
-        openedJob.current = null;
-      }
-    }
-    appState.current = nextAppState;
-  };
-
-  const fetchJobs = useCallback(async (isRefresh = false) => {
-    if (isRefresh) setRefreshing(true);
-    else setLoading(true);
-
+  // Fetch jobs from API
+  const fetchJobs = useCallback(async () => {
     try {
       const response = await fetch(`${API_URL}/jobs`);
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-
       const data = await response.json();
-      if (data.success && data.jobs) {
-        const sortedJobs = [...data.jobs].sort(
-          (a, b) => new Date(b.posted_date) - new Date(a.posted_date)
-        );
-        setJobs(sortedJobs);
-      }
-    } catch (err) {
-      console.error('[API] Error:', err);
+      
+      // Sort by posted_date descending
+      const sortedJobs = [...(data.jobs || [])].sort((a, b) => 
+        new Date(b.posted_date) - new Date(a.posted_date)
+      );
+      
+      setJobs(sortedJobs);
+    } catch (error) {
+      console.error('[Feed] Error fetching jobs:', error);
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -178,157 +89,379 @@ export default function FeedScreen() {
     fetchJobs();
   }, [fetchJobs]);
 
-  // Filter out applied/dismissed jobs
-  const visibleJobs = jobs.filter(
-    (job) => !appliedUrls.has(job.url) && !dismissedUrls.has(job.url)
+  const onRefresh = useCallback(() => {
+    setRefreshing(true);
+    fetchJobs();
+  }, [fetchJobs]);
+
+  // Filter jobs by category, source, and hide applied/dismissed
+  const filteredJobs = jobs.filter((job) => {
+    // Hide applied and dismissed jobs
+    if (appliedUrls.has(job.url) || dismissedUrls.has(job.url)) {
+      return false;
+    }
+
+    // Source filter
+    if (selectedSource !== 'all') {
+      const jobSource = (job.source || '').toLowerCase();
+      if (jobSource !== selectedSource) {
+        return false;
+      }
+    }
+
+    // Category filter
+    if (selectedCategory === 'all') return true;
+    
+    const title = job.title.toLowerCase();
+    const company = job.company.toLowerCase();
+    const searchText = `${title} ${company}`;
+    
+    switch (selectedCategory) {
+      case 'software':
+        return searchText.includes('software') || 
+               searchText.includes('engineer') || 
+               searchText.includes('developer') ||
+               searchText.includes('frontend') ||
+               searchText.includes('backend') ||
+               searchText.includes('fullstack') ||
+               searchText.includes('full stack') ||
+               searchText.includes('mobile') ||
+               searchText.includes('ios') ||
+               searchText.includes('android');
+      case 'data':
+        return searchText.includes('data') || 
+               searchText.includes('analytics') || 
+               searchText.includes('machine learning') ||
+               searchText.includes('ml ') ||
+               searchText.includes('ai ');
+      case 'product':
+        return searchText.includes('product') || 
+               searchText.includes('pm ') || 
+               searchText.includes('program');
+      case 'design':
+        return searchText.includes('design') || 
+               searchText.includes('ux') || 
+               searchText.includes('ui');
+      case 'marketing':
+        return searchText.includes('marketing') || 
+               searchText.includes('growth') || 
+               searchText.includes('content');
+      case 'finance':
+        return searchText.includes('finance') || 
+               searchText.includes('accounting') || 
+               searchText.includes('analyst');
+      default:
+        return true;
+    }
+  });
+
+  // Navigate to job detail
+  const handleJobPress = (job) => {
+    router.push({
+      pathname: '/job/[id]',
+      params: {
+        id: job.id,
+        title: job.title,
+        company: job.company,
+        url: job.url,
+        posted_date: job.posted_date,
+        description: job.description || '',
+        location: job.location || '',
+        salary: job.salary || '',
+      },
+    });
+  };
+
+  // Render job card
+  const renderJob = ({ item }) => (
+    <TouchableOpacity 
+      style={styles.jobCard}
+      onPress={() => handleJobPress(item)}
+      activeOpacity={0.7}
+    >
+      <View style={styles.jobHeader}>
+        <Text style={styles.jobTitle} numberOfLines={2}>{item.title}</Text>
+        {item.salary ? (
+          <View style={styles.salaryBadge}>
+            <Text style={styles.salaryText}>💰</Text>
+          </View>
+        ) : null}
+      </View>
+      <Text style={styles.jobCompany}>{item.company}</Text>
+      <Text>Source: {item.source}</Text>
+      <View style={styles.jobMeta}>
+        {item.location ? (
+          <Text style={styles.jobLocation}>📍 {item.location}</Text>
+        ) : null}
+        <Text style={styles.jobDate}>{item.posted_date}</Text>
+      </View>
+      {item.description ? (
+        <Text style={styles.jobPreview} numberOfLines={2}>
+          {stripHtml(item.description)}
+        </Text>
+      ) : null}
+    </TouchableOpacity>
   );
 
-  // Apply category filter
-  const filteredJobs =
-    activeFilter === 'all'
-      ? visibleJobs
-      : visibleJobs.filter((job) => job.title.toLowerCase().includes(activeFilter));
+  // Render category filter
+  const renderCategory = ({ item }) => (
+    <TouchableOpacity
+      style={[
+        styles.categoryButton,
+        selectedCategory === item.key && styles.categoryButtonActive,
+      ]}
+      onPress={() => setSelectedCategory(item.key)}
+    >
+      <Text
+        style={[
+          styles.categoryText,
+          selectedCategory === item.key && styles.categoryTextActive,
+        ]}
+      >
+        {item.label}
+      </Text>
+    </TouchableOpacity>
+  );
 
-  const handleJobPress = (job) => {
-    if (job.url) {
-      openedJob.current = job;
-      Linking.openURL(job.url).catch((err) => console.error('[Browser] Error:', err));
-    }
-  };
+  // Render source filter
+  const renderSource = ({ item }) => (
+    <TouchableOpacity
+      style={[
+        styles.sourceButton,
+        selectedSource === item.key && styles.sourceButtonActive,
+      ]}
+      onPress={() => setSelectedSource(item.key)}
+    >
+      <Text
+        style={[
+          styles.sourceText,
+          selectedSource === item.key && styles.sourceTextActive,
+        ]}
+      >
+        {item.label}
+      </Text>
+    </TouchableOpacity>
+  );
 
-  const handleApplied = async () => {
-    if (!pendingJob) return;
-    setModalLoading(true);
-
-    const { error } = await markApplied(pendingJob);
-    
-    setModalLoading(false);
-    if (!error) {
-      setModalVisible(false);
-      setPendingJob(null);
-    }
-  };
-
-  const handleDismiss = async () => {
-    if (!pendingJob) return;
-    setModalLoading(true);
-
-    const { error } = await markDismissed(pendingJob);
-
-    setModalLoading(false);
-    if (!error) {
-      setModalVisible(false);
-      setPendingJob(null);
-    }
-  };
-
-  const handleCancel = () => {
-    setModalVisible(false);
-    setPendingJob(null);
-  };
-
-  const handleRefresh = async () => {
-    await Promise.all([fetchJobs(true), refreshUserJobs()]);
-  };
+  // Header component
+  const ListHeader = () => (
+    <View style={styles.headerContainer}>
+      {/* Category filters */}
+      <FlatList
+        horizontal
+        data={CATEGORIES}
+        renderItem={renderCategory}
+        keyExtractor={(item) => item.key}
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.categoryList}
+      />
+      
+      {/* Source filters */}
+      <FlatList
+        horizontal
+        data={SOURCES}
+        renderItem={renderSource}
+        keyExtractor={(item) => item.key}
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.sourceList}
+      />
+      
+      {/* Results count */}
+      <Text style={styles.resultsCount}>
+        {filteredJobs.length} internship{filteredJobs.length !== 1 ? 's' : ''} found
+      </Text>
+    </View>
+  );
 
   if (loading) {
     return (
-      <View style={styles.centerContainer}>
+      <View style={styles.loadingContainer}>
         <ActivityIndicator size="large" color="#1a1a2e" />
-        <Text style={styles.loadingText}>Loading internships...</Text>
+        <Text style={styles.loadingText}>Loading jobs...</Text>
       </View>
     );
   }
 
   return (
     <View style={styles.container}>
-      <FilterBar activeFilter={activeFilter} onFilterChange={setActiveFilter} />
-
       <FlatList
         data={filteredJobs}
-        renderItem={({ item }) => (
-          <JobCard job={item} onPress={() => handleJobPress(item)} />
-        )}
-        keyExtractor={(item) => item.id?.toString() || item.url}
+        renderItem={renderJob}
+        keyExtractor={(item) => item.url}
+        ListHeaderComponent={ListHeader}
         contentContainerStyle={styles.listContent}
-        showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
-            onRefresh={handleRefresh}
+            onRefresh={onRefresh}
             colors={['#1a1a2e']}
           />
         }
-        ListEmptyComponent={<EmptyState message="No matching internships" />}
-        ListHeaderComponent={
-          <View style={styles.header}>
-            <Text style={styles.headerText}>
-              {filteredJobs.length} internship{filteredJobs.length !== 1 ? 's' : ''} found
+        ListEmptyComponent={
+          <View style={styles.emptyContainer}>
+            <Text style={styles.emptyIcon}>🔍</Text>
+            <Text style={styles.emptyText}>No internships found</Text>
+            <Text style={styles.emptySubtext}>
+              Try a different category or pull to refresh
             </Text>
           </View>
         }
-      />
-
-      <ActionModal
-        visible={modalVisible}
-        job={pendingJob}
-        onApplied={handleApplied}
-        onDismiss={handleDismiss}
-        onCancel={handleCancel}
-        loading={modalLoading}
       />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#f5f5f5' },
-  centerContainer: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: '#f5f5f5' },
-  loadingText: { marginTop: 12, fontSize: 16, color: '#666' },
-  listContent: { paddingVertical: 8, paddingHorizontal: 8, flexGrow: 1 },
-
-  header: { paddingHorizontal: 8, paddingVertical: 12 },
-  headerText: { fontSize: 14, color: '#666', fontWeight: '500' },
-
-  filterBar: { backgroundColor: '#fff', borderBottomWidth: 1, borderBottomColor: '#e0e0e0',},
-  filterBarContent: { paddingHorizontal: 12, paddingVertical: 12, alignItems: 'center', },
-  filterChip: { paddingHorizontal: 16, paddingVertical: 8, borderRadius: 20, backgroundColor: '#f0f0f0', marginRight: 8, },
-  filterChipActive: { backgroundColor: '#1a1a2e' },
-  filterChipText: { fontSize: 14, color: '#666', fontWeight: '500', lineHeight: 20, },
-  filterChipTextActive: { color: '#fff' },
-
-  card: {
+  container: {
+    flex: 1,
+    backgroundColor: '#f5f5f5',
+  },
+  loadingContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: '#f5f5f5',
+  },
+  loadingText: {
+    marginTop: 12,
+    fontSize: 16,
+    color: '#666',
+  },
+  headerContainer: {
+    paddingBottom: 8,
+  },
+  categoryList: {
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+  },
+  categoryButton: {
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: 20,
     backgroundColor: '#fff',
-    borderRadius: 12,
-    padding: 16,
-    marginHorizontal: 8,
-    marginVertical: 6,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.1,
-    shadowRadius: 3,
-    elevation: 2,
+    marginRight: 8,
     borderWidth: 1,
     borderColor: '#e0e0e0',
   },
-  title: { fontSize: 18, fontWeight: 'bold', color: '#000', marginBottom: 4, lineHeight: 24 },
-  company: { fontSize: 16, color: '#333', marginBottom: 8 },
-  date: { fontSize: 14, color: '#666' },
-
-  emptyContainer: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 40, minHeight: 300 },
-  emptyIcon: { fontSize: 48, marginBottom: 16 },
-  emptyTitle: { fontSize: 20, fontWeight: 'bold', color: '#333', marginBottom: 8 },
-  emptySubtitle: { fontSize: 16, color: '#666', textAlign: 'center' },
-
-  modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center', alignItems: 'center' },
-  modalContent: { backgroundColor: '#fff', borderRadius: 16, padding: 24, width: '85%', alignItems: 'center' },
-  modalTitle: { fontSize: 22, fontWeight: 'bold', color: '#1a1a2e', marginBottom: 8 },
-  modalSubtitle: { fontSize: 16, color: '#666', textAlign: 'center', marginBottom: 24 },
-  modalButtonApplied: { backgroundColor: '#22c55e', paddingVertical: 14, paddingHorizontal: 32, borderRadius: 10, width: '100%', alignItems: 'center', marginBottom: 12 },
-  modalButtonDismiss: { backgroundColor: '#f0f0f0', paddingVertical: 14, paddingHorizontal: 32, borderRadius: 10, width: '100%', alignItems: 'center', marginBottom: 12 },
-  modalButtonCancel: { paddingVertical: 12 },
-  modalButtonDisabled: { opacity: 0.6 },
-  modalButtonText: { fontSize: 16, fontWeight: '600', color: '#fff' },
-  modalButtonTextDark: { fontSize: 16, fontWeight: '600', color: '#333' },
-  modalButtonTextCancel: { fontSize: 16, color: '#999' },
+  categoryButtonActive: {
+    backgroundColor: '#1a1a2e',
+    borderColor: '#1a1a2e',
+  },
+  categoryText: {
+    fontSize: 14,
+    color: '#666',
+    fontWeight: '500',
+  },
+  categoryTextActive: {
+    color: '#fff',
+  },
+  sourceList: {
+    paddingHorizontal: 16,
+    paddingBottom: 12,
+  },
+  sourceButton: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 16,
+    backgroundColor: '#f0f0f0',
+    marginRight: 8,
+  },
+  sourceButtonActive: {
+    backgroundColor: '#4a90d9',
+  },
+  sourceText: {
+    fontSize: 12,
+    color: '#666',
+    fontWeight: '500',
+  },
+  sourceTextActive: {
+    color: '#fff',
+  },
+  resultsCount: {
+    paddingHorizontal: 16,
+    paddingBottom: 8,
+    fontSize: 14,
+    color: '#666',
+  },
+  listContent: {
+    paddingBottom: 20,
+  },
+  jobCard: {
+    backgroundColor: '#fff',
+    marginHorizontal: 16,
+    marginBottom: 12,
+    padding: 16,
+    borderRadius: 12,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
+    elevation: 3,
+  },
+  jobHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+  },
+  jobTitle: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: '#1a1a2e',
+    flex: 1,
+    marginRight: 8,
+  },
+  salaryBadge: {
+    backgroundColor: '#e8f5e9',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 12,
+  },
+  salaryText: {
+    fontSize: 12,
+  },
+  jobCompany: {
+    fontSize: 14,
+    color: '#4a4a4a',
+    marginTop: 4,
+  },
+  jobMeta: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginTop: 8,
+  },
+  jobLocation: {
+    fontSize: 13,
+    color: '#666',
+  },
+  jobDate: {
+    fontSize: 13,
+    color: '#999',
+  },
+  jobPreview: {
+    fontSize: 13,
+    color: '#666',
+    marginTop: 8,
+    lineHeight: 18,
+  },
+  emptyContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingTop: 60,
+  },
+  emptyIcon: {
+    fontSize: 48,
+    marginBottom: 16,
+  },
+  emptyText: {
+    fontSize: 18,
+    fontWeight: '600',
+    color: '#333',
+    marginBottom: 8,
+  },
+  emptySubtext: {
+    fontSize: 14,
+    color: '#666',
+  },
 });

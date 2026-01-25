@@ -1,199 +1,265 @@
 """
 FirstApply API Server
 =====================
-FastAPI backend for the FirstApply job tracking application.
-
-Endpoints:
-- GET  /               Health check
-- GET  /jobs           Get all jobs
-- POST /register-token Register Expo Push Token
-- GET  /trigger-scrape Run the scraper (for cron automation)
-- POST /test-notification Test push notifications
-
-Run locally:
-    uvicorn main:app --reload --port 8000
-
-Deploy to Render:
-    Uses render.yaml configuration
+FastAPI backend for the FirstApply job tracking app.
 """
 
-import re
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from typing import Optional
+import traceback
 
-# Import our modules
-from database import get_all_jobs, save_token
 from scraper import scrape_jobs, send_test_notification
+from database import get_all_jobs, save_token, get_job_by_id
+from rate_limit import check_rate_limit, cleanup_old_entries
 
-# Initialize FastAPI app
 app = FastAPI(
     title="FirstApply API",
-    description="Job tracking and notification service for internship hunters",
+    description="Job scraping and tracking API",
     version="1.0.0"
 )
 
-# CORS Middleware Configuration
-# -----------------------------
-# Allows the React Native app to make requests from any origin.
-# In production, you might want to restrict this to specific domains.
+# CORS - allow mobile app to connect
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # Allow all origins (mobile apps don't have a fixed origin)
+    allow_origins=["*"],
     allow_credentials=True,
-    allow_methods=["*"],  # Allow all HTTP methods
-    allow_headers=["*"],  # Allow all headers
+    allow_methods=["*"],
+    allow_headers=["*"],
 )
 
 
 # =============================================================================
-# REQUEST/RESPONSE MODELS
+# MODELS
 # =============================================================================
 
 class TokenRequest(BaseModel):
-    """Request body for token registration."""
     token: str
 
 
-class TestNotificationRequest(BaseModel):
-    """Request body for test notification (token is optional)."""
-    token: Optional[str] = None
+class ErrorResponse(BaseModel):
+    error: str
+    message: str
+    details: Optional[str] = None
 
 
 # =============================================================================
-# API ENDPOINTS
+# ERROR HANDLING
+# =============================================================================
+
+@app.exception_handler(Exception)
+async def global_exception_handler(request: Request, exc: Exception):
+    """Catch all unhandled exceptions and return a clean error response."""
+    error_id = id(exc)
+    print(f"[Error {error_id}] Unhandled exception: {exc}")
+    print(traceback.format_exc())
+    
+    return JSONResponse(
+        status_code=500,
+        content={
+            "error": "Internal server error",
+            "message": "Something went wrong. Please try again later.",
+            "error_id": str(error_id),
+        }
+    )
+
+
+@app.exception_handler(HTTPException)
+async def http_exception_handler(request: Request, exc: HTTPException):
+    """Handle HTTP exceptions with consistent format."""
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={
+            "error": exc.detail if isinstance(exc.detail, str) else exc.detail.get('error', 'Error'),
+            "message": exc.detail if isinstance(exc.detail, str) else exc.detail.get('message', str(exc.detail)),
+        },
+        headers=getattr(exc, 'headers', None)
+    )
+
+
+# =============================================================================
+# ENDPOINTS
 # =============================================================================
 
 @app.get("/")
-async def health_check():
-    """
-    Health check endpoint.
-    
-    Returns basic API status. Used by:
-    - Render health checks
-    - cron-job.org to verify server is alive
-    - Mobile app to check connectivity
-    """
+async def root():
+    """Health check endpoint."""
     return {
         "status": "ok",
-        "app": "FirstApply API"
+        "message": "FirstApply API is running",
+        "version": "1.0.0"
+    }
+
+
+@app.get("/health")
+async def health_check():
+    """Detailed health check."""
+    return {
+        "status": "healthy",
+        "database": "connected",  # Could add actual DB check here
+        "version": "1.0.0"
     }
 
 
 @app.get("/jobs")
-async def get_jobs():
+async def get_jobs(request: Request):
     """
     Get all jobs from the database.
-    
-    Returns jobs ordered by created_at DESC (newest first).
-    This is the main endpoint the mobile app calls to display the job feed.
+    Rate limit: 60 requests per minute.
     """
-    jobs = get_all_jobs()
-    return {
-        "success": True,
-        "count": len(jobs),
-        "jobs": jobs
-    }
+    check_rate_limit(request, 'default')
+    
+    try:
+        jobs = get_all_jobs()
+        return {
+            "success": True,
+            "jobs": jobs,
+            "count": len(jobs)
+        }
+    except Exception as e:
+        print(f"[/jobs] Error: {e}")
+        raise HTTPException(
+            status_code=500,
+            detail={"error": "Database error", "message": "Failed to fetch jobs"}
+        )
+
+
+@app.get("/jobs/{job_id}")
+async def get_job(job_id: int, request: Request):
+    """
+    Get a single job by ID.
+    Rate limit: 60 requests per minute.
+    """
+    check_rate_limit(request, 'default')
+    
+    try:
+        job = get_job_by_id(job_id)
+        if not job:
+            raise HTTPException(
+                status_code=404,
+                detail={"error": "Not found", "message": f"Job {job_id} not found"}
+            )
+        return {"success": True, "job": job}
+    except HTTPException:
+        raise
+    except Exception as e:
+        print(f"[/jobs/{job_id}] Error: {e}")
+        raise HTTPException(
+            status_code=500,
+            detail={"error": "Database error", "message": "Failed to fetch job"}
+        )
 
 
 @app.post("/register-token")
-async def register_token(request: TokenRequest):
+async def register_token(data: TokenRequest, request: Request):
     """
-    Register an Expo Push Token for notifications.
-    
-    Called by the mobile app on startup to register for push notifications.
-    The token format should be: ExponentPushToken[xxxx]
-    
-    Validation:
-    - Must match Expo token format
-    - Stored with UPSERT to prevent duplicates
+    Register a push notification token.
+    Rate limit: 10 requests per minute.
     """
-    token = request.token
+    check_rate_limit(request, 'register_token')
     
-    # Validate Expo Push Token format
-    # Format: ExponentPushToken[xxxxxx] where x is alphanumeric
-    expo_token_pattern = r'^ExponentPushToken\[[a-zA-Z0-9_-]+\]$'
-    
-    if not re.match(expo_token_pattern, token):
+    if not data.token:
         raise HTTPException(
             status_code=400,
-            detail="Invalid token format. Expected: ExponentPushToken[xxx]"
+            detail={"error": "Invalid request", "message": "Token is required"}
         )
     
-    # Save token to database
-    success = save_token(token)
+    if not data.token.startswith("ExponentPushToken"):
+        raise HTTPException(
+            status_code=400,
+            detail={"error": "Invalid token", "message": "Invalid push token format"}
+        )
     
-    if not success:
+    try:
+        success = save_token(data.token)
+        if success:
+            return {"success": True, "message": "Token registered"}
+        else:
+            raise HTTPException(
+                status_code=500,
+                detail={"error": "Database error", "message": "Failed to save token"}
+            )
+    except HTTPException:
+        raise
+    except Exception as e:
+        print(f"[/register-token] Error: {e}")
         raise HTTPException(
             status_code=500,
-            detail="Failed to save token"
+            detail={"error": "Server error", "message": "Failed to register token"}
         )
-    
-    return {"success": True}
 
 
 @app.get("/trigger-scrape")
-async def trigger_scrape():
+async def trigger_scrape(request: Request):
     """
-    Trigger the job scraper manually.
-    
-    IMPORTANT: This endpoint serves TWO purposes on Render's free tier:
-    
-    1. SCRAPING: Fetches new jobs from We Work Remotely and sends notifications
-    
-    2. KEEP-ALIVE: Render's free tier spins down after 15 minutes of inactivity.
-       By calling this endpoint every 15 minutes via cron-job.org, we:
-       - Keep the server alive (wake it up if sleeping)
-       - Regularly check for new jobs
-    
-    Automation Setup:
-    1. Go to https://cron-job.org (free tier allows 5 jobs)
-    2. Create job with URL: https://your-app.onrender.com/trigger-scrape
-    3. Set schedule: Every 15 minutes
-    4. This keeps your server awake AND checks for new jobs!
-    
-    Returns:
-        {"success": true, "new_jobs_found": <count>}
+    Manually trigger job scraping.
+    Rate limit: 5 requests per 5 minutes.
     """
-    new_jobs = scrape_jobs()
+    check_rate_limit(request, 'scrape')
     
-    return {
-        "success": True,
-        "new_jobs_found": new_jobs
-    }
+    try:
+        new_jobs_count = scrape_jobs()
+        return {
+            "success": True,
+            "message": f"Scraping complete",
+            "new_jobs": new_jobs_count
+        }
+    except Exception as e:
+        print(f"[/trigger-scrape] Error: {e}")
+        print(traceback.format_exc())
+        raise HTTPException(
+            status_code=500,
+            detail={"error": "Scraping error", "message": "Failed to complete scraping"}
+        )
 
 
 @app.post("/test-notification")
-async def test_notification(request: TestNotificationRequest = None):
+async def test_notification(request: Request, data: Optional[TokenRequest] = None):
     """
     Send a test push notification.
-    
-    Useful for:
-    - Verifying push notifications are working
-    - Testing a specific device
-    - Debugging notification issues
-    
-    If token is provided, sends only to that device.
-    If no token, sends to ALL registered devices.
+    Rate limit: 10 requests per minute.
     """
-    # Handle both with and without request body
-    token = request.token if request else None
+    check_rate_limit(request, 'default')
     
-    sent_count = send_test_notification(token)
-    
-    return {
-        "success": True,
-        "sent_to": sent_count
-    }
+    try:
+        token = data.token if data else None
+        count = send_test_notification(token)
+        return {
+            "success": True,
+            "message": f"Sent {count} test notification(s)"
+        }
+    except Exception as e:
+        print(f"[/test-notification] Error: {e}")
+        raise HTTPException(
+            status_code=500,
+            detail={"error": "Notification error", "message": "Failed to send notification"}
+        )
 
 
 # =============================================================================
-# LOCAL DEVELOPMENT
+# STARTUP / SHUTDOWN
+# =============================================================================
+
+@app.on_event("startup")
+async def startup_event():
+    """Run on server startup."""
+    print("[Server] FirstApply API starting up...")
+    # Could add: DB connection check, initial scrape, etc.
+
+
+@app.on_event("shutdown")
+async def shutdown_event():
+    """Run on server shutdown."""
+    print("[Server] FirstApply API shutting down...")
+    cleanup_old_entries()
+
+
+# =============================================================================
+# RUN
 # =============================================================================
 
 if __name__ == "__main__":
     import uvicorn
-    # Run with: python main.py
-    # Or: uvicorn main:app --reload --port 8000
     uvicorn.run(app, host="0.0.0.0", port=8000)

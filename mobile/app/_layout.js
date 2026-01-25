@@ -7,17 +7,17 @@
  * 3. Deep link handling for magic links
  */
 
-import { useEffect, useRef } from 'react';
-import { Stack, useRouter, useSegments } from 'expo-router';
-import { StatusBar } from 'expo-status-bar';
-import { Platform, Linking, View, ActivityIndicator } from 'react-native';
-import * as Notifications from 'expo-notifications';
-import * as Device from 'expo-device';
-import Constants from 'expo-constants';
-import { AuthProvider, useAuth } from '../lib/AuthContext';
-import { supabase } from '../lib/supabase';
+import { useEffect, useRef } from "react";
+import { Stack, useRouter, useSegments } from "expo-router";
+import { StatusBar } from "expo-status-bar";
+import { Platform, Linking, View, ActivityIndicator } from "react-native";
+import * as Notifications from "expo-notifications";
+import * as Device from "expo-device";
+import Constants from "expo-constants";
+import { AuthProvider, useAuth } from "../lib/AuthContext";
+import { supabase } from "../lib/supabase";
 
-const API_URL = process.env.EXPO_PUBLIC_API_URL || 'http://10.0.2.2:8000';
+const API_URL = process.env.EXPO_PUBLIC_API_URL || "http://10.0.2.2:8000";
 
 /**
  * Configure notification behavior when app is in foreground
@@ -37,28 +37,30 @@ async function registerForPushNotifications() {
   let token = null;
 
   if (!Device.isDevice) {
-    console.log('[Notifications] Must use physical device for push notifications');
+    console.log(
+      "[Notifications] Must use physical device for push notifications",
+    );
   }
 
-  if (Platform.OS === 'android') {
-    await Notifications.setNotificationChannelAsync('default', {
-      name: 'default',
+  if (Platform.OS === "android") {
+    await Notifications.setNotificationChannelAsync("default", {
+      name: "default",
       importance: Notifications.AndroidImportance.MAX,
       vibrationPattern: [0, 250, 250, 250],
-      lightColor: '#FF231F7C',
+      lightColor: "#FF231F7C",
     });
   }
 
   const { status: existingStatus } = await Notifications.getPermissionsAsync();
   let finalStatus = existingStatus;
 
-  if (existingStatus !== 'granted') {
+  if (existingStatus !== "granted") {
     const { status } = await Notifications.requestPermissionsAsync();
     finalStatus = status;
   }
 
-  if (finalStatus !== 'granted') {
-    console.log('[Notifications] Permission not granted');
+  if (finalStatus !== "granted") {
+    console.log("[Notifications] Permission not granted");
     return null;
   }
 
@@ -84,18 +86,21 @@ async function registerTokenWithBackend(token) {
 
   try {
     const response = await fetch(`${API_URL}/register-token`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ token }),
     });
 
     if (response.ok) {
-      console.log('[Backend] Token registered successfully');
+      console.log("[Backend] Token registered successfully");
     } else {
-      console.error('[Backend] Failed to register token:', await response.text());
+      console.error(
+        "[Backend] Failed to register token:",
+        await response.text(),
+      );
     }
   } catch (error) {
-    console.error('[Backend] Error registering token:', error);
+    console.error("[Backend] Error registering token:", error);
   }
 }
 
@@ -112,16 +117,16 @@ function RootLayoutNav() {
   useEffect(() => {
     if (loading) return;
 
-    const inAuthGroup = segments[0] === 'auth';
+    const inAuthGroup = segments[0] === "auth";
 
     if (!user && !inAuthGroup) {
       // Not logged in and not on auth screen -> redirect to login
-      console.log('[Auth] Redirecting to login');
-      router.replace('/auth/');
+      console.log("[Auth] Redirecting to login");
+      router.replace("/auth/");
     } else if (user && inAuthGroup) {
       // Logged in but on auth screen -> redirect to home
-      console.log('[Auth] Redirecting to home');
-      router.replace('/');
+      console.log("[Auth] Redirecting to home");
+      router.replace("/");
     }
   }, [user, loading, segments]);
 
@@ -137,8 +142,8 @@ function RootLayoutNav() {
     setupNotifications();
 
     // Handle notification taps - open job URL
-    notificationResponseListener.current = Notifications.addNotificationResponseReceivedListener(
-      (response) => {
+    notificationResponseListener.current =
+      Notifications.addNotificationResponseReceivedListener((response) => {
         const data = response.notification.request.content.data;
         if (data?.url) {
           //console.log('[Notification] Opening URL:', data.url);
@@ -146,12 +151,13 @@ function RootLayoutNav() {
             //console.error('[Notification] Failed to open URL:', err);
           });
         }
-      }
-    );
+      });
 
     return () => {
       if (notificationResponseListener.current) {
-        Notifications.removeNotificationSubscription(notificationResponseListener.current);
+        Notifications.removeNotificationSubscription(
+          notificationResponseListener.current,
+        );
       }
     };
   }, [user]);
@@ -160,13 +166,13 @@ function RootLayoutNav() {
   useEffect(() => {
     const handleDeepLink = async (url) => {
       //console.log('[DeepLink] Received:', url);
-      
-      if (url && url.includes('auth/callback')) {
-        const hashPart = url.split('#')[1];
+
+      if (url && url.includes("auth/callback")) {
+        const hashPart = url.split("#")[1];
         if (hashPart) {
           const params = new URLSearchParams(hashPart);
-          const accessToken = params.get('access_token');
-          const refreshToken = params.get('refresh_token');
+          const accessToken = params.get("access_token");
+          const refreshToken = params.get("refresh_token");
 
           if (accessToken && refreshToken) {
             //console.log('[DeepLink] Setting session from magic link');
@@ -186,7 +192,7 @@ function RootLayoutNav() {
       if (url) handleDeepLink(url);
     });
 
-    const subscription = Linking.addEventListener('url', (event) => {
+    const subscription = Linking.addEventListener("url", (event) => {
       handleDeepLink(event.url);
     });
 
@@ -196,7 +202,14 @@ function RootLayoutNav() {
   // Show loading screen while checking auth
   if (loading) {
     return (
-      <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: '#1a1a2e' }}>
+      <View
+        style={{
+          flex: 1,
+          justifyContent: "center",
+          alignItems: "center",
+          backgroundColor: "#1a1a2e",
+        }}
+      >
         <ActivityIndicator size="large" color="#fff" />
       </View>
     );
@@ -207,13 +220,20 @@ function RootLayoutNav() {
       <StatusBar style="light" />
       <Stack
         screenOptions={{
-          headerStyle: { backgroundColor: '#1a1a2e' },
-          headerTintColor: '#ffffff',
-          headerTitleStyle: { fontWeight: 'bold' },
+          headerStyle: { backgroundColor: "#1a1a2e" },
+          headerTintColor: "#ffffff",
+          headerTitleStyle: { fontWeight: "bold" },
         }}
       >
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="auth/index" options={{ headerShown: false }} />
+        <Stack.Screen
+          name="job/[id]"
+          options={{
+            title: "Job Details",
+            headerShown: true,
+          }}
+        />
       </Stack>
     </>
   );
