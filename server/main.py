@@ -199,16 +199,10 @@ async def trigger_scrape(request: Request, key: str = ""):
     Rate limit: 5 requests per 5 minutes.
     """
     check_rate_limit(request, 'scrape')
-    server_secret = os.getenv("SCRAPER_SECRET")
     
-    # --- DEBUGGING PRINTS (Remove after fixing) ---
-    print(f"DEBUG: Received key: '{key}'")
-    print(f"DEBUG: Server expects: '{server_secret}'")
-
-    if key != server_secret:
+    if key != os.getenv("SCRAPER_SECRET"):
         raise HTTPException(status_code=403, detail="Unauthorized")
     try:
-        
         new_jobs_count = scrape_jobs()
         return {
             "success": True,
