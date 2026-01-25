@@ -10,6 +10,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from typing import Optional
 import traceback
+import os
 
 from scraper import scrape_jobs, send_test_notification
 from database import get_all_jobs, save_token, get_job_by_id
@@ -192,13 +193,15 @@ async def register_token(data: TokenRequest, request: Request):
 
 
 @app.get("/trigger-scrape")
-async def trigger_scrape(request: Request):
+async def trigger_scrape(request: Request, key: str = ""):
     """
     Manually trigger job scraping.
     Rate limit: 5 requests per 5 minutes.
     """
     check_rate_limit(request, 'scrape')
     
+    if key != os.getenv("SCRAPER_SECRET"):
+        raise HTTPException(status_code=403, detail="Unauthorized")
     try:
         new_jobs_count = scrape_jobs()
         return {
