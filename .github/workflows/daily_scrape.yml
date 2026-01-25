@@ -1,0 +1,16 @@
+name: Daily Job Scrape
+
+on:
+  schedule:
+    # Runs every 30 minutes of every hour, every day
+    - cron: '*/30 * * * *'
+  
+  workflow_dispatch:
+
+jobs:
+  trigger-scraper:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger Railway Endpoint
+        run: |
+          curl --fail -X GET "https://firstapply-production.up.railway.app/trigger-scrape?key=${{ secrets.SCRAPER_SECRET }}"
