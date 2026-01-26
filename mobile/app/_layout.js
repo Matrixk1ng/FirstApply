@@ -16,6 +16,7 @@ import * as Device from "expo-device";
 import Constants from "expo-constants";
 import { AuthProvider, useAuth } from "../lib/AuthContext";
 import { supabase } from "../lib/supabase";
+import { SafeAreaProvider } from "react-native-safe-area-context";
 
 const API_URL = process.env.EXPO_PUBLIC_API_URL || "http://10.0.2.2:8000";
 
@@ -217,24 +218,26 @@ function RootLayoutNav() {
 
   return (
     <>
-      <StatusBar style="light" />
-      <Stack
-        screenOptions={{
-          headerStyle: { backgroundColor: "#1a1a2e" },
-          headerTintColor: "#ffffff",
-          headerTitleStyle: { fontWeight: "bold" },
-        }}
-      >
-        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-        <Stack.Screen name="auth/index" options={{ headerShown: false }} />
-        <Stack.Screen
-          name="job/[id]"
-          options={{
-            title: "Job Details",
-            headerShown: true,
+      <SafeAreaProvider>
+        <StatusBar style="light" />
+        <Stack
+          screenOptions={{
+            headerStyle: { backgroundColor: "#1a1a2e" },
+            headerTintColor: "#ffffff",
+            headerTitleStyle: { fontWeight: "bold" },
           }}
-        />
-      </Stack>
+        >
+          <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+          <Stack.Screen name="auth/index" options={{ headerShown: false }} />
+          <Stack.Screen
+            name="job/[id]"
+            options={{
+              title: "Job Details",
+              headerShown: true,
+            }}
+          />
+        </Stack>
+      </SafeAreaProvider>
     </>
   );
 }

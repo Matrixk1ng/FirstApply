@@ -46,7 +46,7 @@ export default function TabsLayout() {
         options={{
           title: 'FirstApply',
           tabBarLabel: 'Feed',
-          headerShown: true,
+          headerShown: false,
           tabBarIcon: ({ focused }) => <TabIcon name="index" focused={focused} />,
         }}
       />
@@ -55,7 +55,7 @@ export default function TabsLayout() {
         options={{
           title: 'History',
           tabBarLabel: 'History',
-          headerShown: true,
+          headerShown: false,
           tabBarIcon: ({ focused }) => <TabIcon name="history" focused={focused} />,
         }}
       />
@@ -64,7 +64,7 @@ export default function TabsLayout() {
         options={{
           title: 'Settings',
           tabBarLabel: 'Settings',
-          headerShown: true,
+          headerShown: false,
           tabBarIcon: ({ focused }) => <TabIcon name="settings" focused={focused} />,
         }}
       />
