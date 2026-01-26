@@ -300,7 +300,6 @@ export default function FeedScreen() {
 
   return (
     <SafeAreaView style={styles.container}>
-      
         <FlatList
           data={filteredJobs}
           renderItem={renderJob}

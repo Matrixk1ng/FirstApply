@@ -16,10 +16,11 @@ import {
   Alert,
   ActivityIndicator,
   AppState,
-  SafeAreaView,
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useUserJobs } from '../../lib/useUserJobs';
+import { StatusBar } from "expo-status-bar";
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 // Strip HTML tags for display (safety net)
 const stripHtml = (text) => {
@@ -168,7 +169,8 @@ export default function JobDetailScreen() {
   }
 
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView style={styles.container}  edges={['top', 'bottom']}>
+      <StatusBar style="light" />
       <ScrollView 
         style={styles.scrollView} 
         contentContainerStyle={styles.content}
