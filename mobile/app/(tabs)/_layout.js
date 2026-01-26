@@ -5,13 +5,14 @@
  */
 
 import { Tabs } from 'expo-router';
-import { Text, View } from 'react-native';
+import { Text } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 function TabIcon({ name, focused }) {
   const icons = {
-    index: focused ? '🏠' : '🏠',
-    history: focused ? '📋' : '📋',
-    settings: focused ? '⚙️' : '⚙️',
+    index: '🏠',
+    history: '📋',
+    settings: '⚙️',
   };
 
   return (
@@ -20,17 +21,17 @@ function TabIcon({ name, focused }) {
 }
 
 export default function TabsLayout() {
+  const insets = useSafeAreaInsets();
+
   return (
     <Tabs
       screenOptions={{
-        headerStyle: { backgroundColor: '#1a1a2e' },
-        headerTintColor: '#fff',
-        headerTitleStyle: { fontWeight: 'bold' },
+        headerShown: false,
         tabBarStyle: {
           backgroundColor: '#fff',
           borderTopColor: '#e0e0e0',
-          height: 60,
-          paddingBottom: 8,
+          height: 60 + insets.bottom,
+          paddingBottom: insets.bottom + 8,
           paddingTop: 8,
         },
         tabBarActiveTintColor: '#1a1a2e',
@@ -44,27 +45,21 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="index"
         options={{
-          title: 'FirstApply',
           tabBarLabel: 'Feed',
-          headerShown: false,
           tabBarIcon: ({ focused }) => <TabIcon name="index" focused={focused} />,
         }}
       />
       <Tabs.Screen
         name="history"
         options={{
-          title: 'History',
           tabBarLabel: 'History',
-          headerShown: false,
           tabBarIcon: ({ focused }) => <TabIcon name="history" focused={focused} />,
         }}
       />
       <Tabs.Screen
         name="settings"
         options={{
-          title: 'Settings',
           tabBarLabel: 'Settings',
-          headerShown: false,
           tabBarIcon: ({ focused }) => <TabIcon name="settings" focused={focused} />,
         }}
       />

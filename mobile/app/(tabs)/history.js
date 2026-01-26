@@ -18,6 +18,7 @@ import {
   AppState,
 } from "react-native";
 import { useUserJobs } from "../../lib/useUserJobs";
+import { SafeAreaView } from "react-native-safe-area-context";
 
 function TabSelector({
   activeTab,
@@ -278,6 +279,7 @@ export default function HistoryScreen() {
   };
 
   return (
+    <SafeAreaView style={styles.container}>
     <View style={styles.container}>
       <ErrorBanner message={error} onDismiss={clearError} />
 
@@ -314,6 +316,7 @@ export default function HistoryScreen() {
         ListEmptyComponent={<EmptyState type={activeTab} />}
       />
     </View>
+    </SafeAreaView>
   );
 }
 

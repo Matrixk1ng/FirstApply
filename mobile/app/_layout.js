@@ -219,7 +219,7 @@ function RootLayoutNav() {
   return (
     <>
       <SafeAreaProvider>
-        <StatusBar style="light" />
+        <StatusBar style="dark" />
         <Stack
           screenOptions={{
             headerStyle: { backgroundColor: "#1a1a2e" },

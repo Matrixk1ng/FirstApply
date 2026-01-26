@@ -17,7 +17,7 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import { supabase } from '../../lib/supabase';
-
+import { SafeAreaView } from 'react-native-safe-area-context';
 export default function AuthScreen() {
   const [email, setEmail] = useState('');
   const [otpCode, setOtpCode] = useState('');

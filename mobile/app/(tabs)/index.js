@@ -205,9 +205,9 @@ export default function FeedScreen() {
       <Text style={styles.jobCompany}>{item.company}</Text>
       <Text>Source: {item.source}</Text>
       <View style={styles.jobMeta}>
-        {item.location ? (
+        {/* {item.location ? (
           <Text style={styles.jobLocation}>📍 {item.location}</Text>
-        ) : null}
+        ) : null} */}
         <Text style={styles.jobDate}>{item.posted_date}</Text>
       </View>
       {item.description ? (
@@ -300,7 +300,7 @@ export default function FeedScreen() {
 
   return (
     <SafeAreaView style={styles.container}>
-      <View style={styles.container}>
+      
         <FlatList
           data={filteredJobs}
           renderItem={renderJob}
@@ -324,7 +324,7 @@ export default function FeedScreen() {
             </View>
           }
         />
-      </View>
+    
     </SafeAreaView>
   );
 }
