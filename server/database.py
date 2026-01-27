@@ -158,8 +158,8 @@ def delete_old_jobs(days: int = 30) -> int:
 def get_all_tokens() -> list[str]:
     """Fetch all push notification tokens."""
     try:
-        response = supabase.table("users").select("push_token").not_.is_("push_token", "null").execute()
-        return [row["push_token"] for row in (response.data or []) if row.get("push_token")]
+        response = supabase.table("users").select("expo_push_token").not_.is_("expo_push_token", "null").execute()
+        return [row["expo_push_token"] for row in (response.data or []) if row.get("expo_push_token")]
     except Exception as e:
         print(f"[DB] Error fetching tokens: {e}")
         return []
@@ -170,8 +170,8 @@ def save_token(token: str) -> bool:
     try:
         # Upsert based on token
         supabase.table("users").upsert(
-            {"push_token": token},
-            on_conflict="push_token"
+            {"expo_push_token": token},
+            on_conflict="expo_push_token"
         ).execute()
         return True
     except Exception as e:
@@ -182,7 +182,7 @@ def save_token(token: str) -> bool:
 def delete_token(token: str) -> bool:
     """Delete a push notification token."""
     try:
-        supabase.table("users").delete().eq("push_token", token).execute()
+        supabase.table("users").delete().eq("expo_push_token", token).execute()
         return True
     except Exception as e:
         print(f"[DB] Error deleting token: {e}")
