@@ -3,8 +3,7 @@ FirstApply API Server
 =====================
 FastAPI backend for the FirstApply job tracking app.
 """
-
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, BackgroundTasks
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
@@ -205,31 +204,27 @@ async def register_token(data: TokenRequest, request: Request):
             detail={"error": "Server error", "message": "Failed to register token"}
         )
 
-
 @app.get("/trigger-scrape")
-async def trigger_scrape(request: Request, key: str = ""):
-    """
-    Manually trigger job scraping.
-    Rate limit: 5 requests per 5 minutes.
-    """
+async def trigger_scrape(
+    request: Request, 
+    background_tasks: BackgroundTasks, 
+    key: str = ""
+):
+    """Trigger scraping in background."""
     check_rate_limit(request, 'scrape')
     
     if key != os.getenv("SCRAPER_SECRET"):
         raise HTTPException(status_code=403, detail="Unauthorized")
+
     try:
-        new_jobs_count = scrape_jobs()
+        background_tasks.add_task(scrape_jobs)
         return {
             "success": True,
-            "message": f"Scraping complete",
-            "new_jobs": new_jobs_count
+            "message": "Scraping started in background"
         }
     except Exception as e:
         print(f"[/trigger-scrape] Error: {e}")
-        print(traceback.format_exc())
-        raise HTTPException(
-            status_code=500,
-            detail={"error": "Scraping error", "message": "Failed to complete scraping"}
-        )
+        raise HTTPException(status_code=500, detail="Scraping failed")
 
 
 @app.post("/test-notification")
