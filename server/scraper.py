@@ -546,7 +546,7 @@ def scrape_jobs() -> int:
             description = item.get("descriptionText", "")
             location = item.get("location", "")
             salary = item.get("salary", "") or extract_salary(description)
-            if company == "Lensa" or company == "lensa":
+            if company == "Lensa" or company == "lensa" or company == "Jobs via Dice":
                 continue 
             all_jobs.append({
                 "title": title,
