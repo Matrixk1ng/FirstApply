@@ -2,8 +2,7 @@ name: Daily Job Scrape
 
 on:
   schedule:
-    # Runs every 30 minutes of every hour, every day
-    - cron: '0 * * * *'  # Every hour at minute 0
+    - cron: '*/30 * * * *'  #
   
   workflow_dispatch:
 
