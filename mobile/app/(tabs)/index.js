@@ -350,7 +350,7 @@ export default function FeedScreen() {
   );
 
   // Header component
-  const ListHeader = () => (
+  const renderHeader = () => (
     <View style={styles.headerContainer}>
       {/* Search bar */}
       <View style={styles.searchContainer}>
@@ -434,7 +434,7 @@ export default function FeedScreen() {
         data={filteredJobs}
         renderItem={renderJob}
         keyExtractor={(item) => item.url}
-        ListHeaderComponent={ListHeader}
+        ListHeaderComponent={renderHeader()}
         contentContainerStyle={styles.listContent}
         refreshControl={
           <RefreshControl
