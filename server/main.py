@@ -11,15 +11,29 @@ from pydantic import BaseModel
 from typing import Optional
 import traceback
 import os
+from contextlib import asynccontextmanager
 
 from scraper import scrape_jobs, send_test_notification
 from database import get_all_jobs, save_token, get_job_by_id
 from rate_limit import check_rate_limit, cleanup_old_entries
 
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Startup
+    print("[Server] FirstApply API starting up...")
+    # Could add: DB connection check, initial scrape, etc.
+    
+    yield  # App runs here
+    
+    # Shutdown
+    print("[Server] FirstApply API shutting down...")
+    cleanup_old_entries()
+
 app = FastAPI(
     title="FirstApply API",
     description="Job scraping and tracking API",
-    version="1.0.0"
+    version="1.0.0",
+    lifespan=lifespan,
 )
 
 # CORS - allow mobile app to connect
@@ -239,25 +253,6 @@ async def test_notification(request: Request, data: Optional[TokenRequest] = Non
             status_code=500,
             detail={"error": "Notification error", "message": "Failed to send notification"}
         )
-
-
-# =============================================================================
-# STARTUP / SHUTDOWN
-# =============================================================================
-
-@app.on_event("startup")
-async def startup_event():
-    """Run on server startup."""
-    print("[Server] FirstApply API starting up...")
-    # Could add: DB connection check, initial scrape, etc.
-
-
-@app.on_event("shutdown")
-async def shutdown_event():
-    """Run on server shutdown."""
-    print("[Server] FirstApply API shutting down...")
-    cleanup_old_entries()
-
 
 # =============================================================================
 # RUN
