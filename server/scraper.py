@@ -583,6 +583,8 @@ def scrape_jobs() -> int:
             job.get("location", ""),
             job.get("salary", ""),
             job.get("source", ""),
+            job.get("skills", []),
+            job.get("tags", []),
         ):
             new_jobs.append(job)
     
