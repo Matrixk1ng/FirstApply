@@ -228,21 +228,21 @@ export default function JobDetailScreen() {
           {/* Tags */}
           {job.tags && job.tags.length > 0 && (
             <View style={styles.tagsContainer}>
-              {job.tags.slice(0, 3).map((tag, index) => renderCategoryTag(tag, index))}
+              {job.tags.map((tag, index) => renderCategoryTag(tag, index))}
             </View>
           )}
 
           {/* Skills */}
           {job.skills && job.skills.length > 0 && (
             <View style={styles.skillsContainer}>
-              {job.skills.slice(0, 8).map((skill, index) => renderSkillTag(skill, index))}
-              {job.skills.length > 8 && (
+              {job.skills.map((skill, index) => renderSkillTag(skill, index))}
+              {/* {job.skills.length > 8 && (
                 <View style={styles.moreSkillsTag}>
                   <Text style={styles.moreSkillsText}>
                     +{job.skills.length - 8}
                   </Text>
                 </View>
-              )}
+              )} */}
             </View>
           )}
         </View>
