@@ -7,7 +7,7 @@
 import { Tabs } from 'expo-router';
 import { Text } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-
+import { StatusBar } from 'expo-status-bar';
 function TabIcon({ name, focused }) {
   const icons = {
     index: '🏠',
@@ -24,6 +24,7 @@ export default function TabsLayout() {
   const insets = useSafeAreaInsets();
 
   return (
+    
     <Tabs
       screenOptions={{
         headerShown: false,
@@ -42,6 +43,7 @@ export default function TabsLayout() {
         },
       }}
     >
+      <StatusBar style="dark" />
       <Tabs.Screen
         name="index"
         options={{

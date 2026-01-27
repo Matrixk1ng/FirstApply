@@ -74,6 +74,12 @@
         "projectId": "d79cfc37-0a12-421e-99f5-38cc5740f0e3"
       }
     },
-    "owner": "matrixking"
+    "owner": "matrixking",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/d79cfc37-0a12-421e-99f5-38cc5740f0e3"
+    }
   }
 }

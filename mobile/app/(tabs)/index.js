@@ -1,8 +1,8 @@
 /**
  * Feed Screen
  * ============
- * Main job feed with category filters.
- * Tapping a job navigates to detail page.
+ * Main job feed with category, source, and skill filters.
+ * Displays skills/tags on job cards.
  */
 
 import { useState, useEffect, useCallback } from "react";
@@ -14,6 +14,7 @@ import {
   StyleSheet,
   RefreshControl,
   ActivityIndicator,
+  TextInput,
 } from "react-native";
 import { useRouter } from "expo-router";
 import { useUserJobs } from "../../lib/useUserJobs";
@@ -56,6 +57,19 @@ const SOURCES = [
   { key: "linkedin", label: "LinkedIn" },
 ];
 
+// Tag filters (matches backend tags)
+const TAG_FILTERS = [
+  { key: "all", label: "All Tags" },
+  { key: "AI/ML", label: "AI/ML" },
+  { key: "Frontend", label: "Frontend" },
+  { key: "Backend", label: "Backend" },
+  { key: "Full Stack", label: "Full Stack" },
+  { key: "Data", label: "Data" },
+  { key: "Mobile", label: "Mobile" },
+  { key: "DevOps", label: "DevOps" },
+  { key: "Security", label: "Security" },
+];
+
 export default function FeedScreen() {
   const router = useRouter();
   const { appliedUrls, dismissedUrls } = useUserJobs();
@@ -65,6 +79,9 @@ export default function FeedScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState("all");
   const [selectedSource, setSelectedSource] = useState("all");
+  const [selectedTag, setSelectedTag] = useState("all");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [showTagFilter, setShowTagFilter] = useState(false);
 
   // Fetch jobs from API
   const fetchJobs = useCallback(async () => {
@@ -74,7 +91,7 @@ export default function FeedScreen() {
 
       // Sort by posted_date descending
       const sortedJobs = [...(data.jobs || [])].sort(
-        (a, b) => new Date(b.posted_date) - new Date(a.posted_date),
+        (a, b) => new Date(b.posted_date) - new Date(a.posted_date)
       );
 
       setJobs(sortedJobs);
@@ -95,17 +112,34 @@ export default function FeedScreen() {
     fetchJobs();
   }, [fetchJobs]);
 
-  // Filter jobs by category, source, and hide applied/dismissed
+  // Filter jobs by category, source, tag, search, and hide applied/dismissed
   const filteredJobs = jobs.filter((job) => {
     // Hide applied and dismissed jobs
     if (appliedUrls.has(job.url) || dismissedUrls.has(job.url)) {
       return false;
     }
 
+    // Search filter
+    if (searchQuery) {
+      const query = searchQuery.toLowerCase();
+      const searchText = `${job.title} ${job.company} ${job.skills?.join(" ") || ""}`.toLowerCase();
+      if (!searchText.includes(query)) {
+        return false;
+      }
+    }
+
     // Source filter
     if (selectedSource !== "all") {
       const jobSource = (job.source || "").toLowerCase();
       if (jobSource !== selectedSource) {
+        return false;
+      }
+    }
+
+    // Tag filter
+    if (selectedTag !== "all") {
+      const jobTags = job.tags || [];
+      if (!jobTags.includes(selectedTag)) {
         return false;
       }
     }
@@ -181,9 +215,25 @@ export default function FeedScreen() {
         description: job.description || "",
         location: job.location || "",
         salary: job.salary || "",
+        skills: JSON.stringify(job.skills || []),
+        tags: JSON.stringify(job.tags || []),
       },
     });
   };
+
+  // Render skill tag
+  const renderSkillTag = (skill, index) => (
+    <View key={index} style={styles.skillTag}>
+      <Text style={styles.skillTagText}>{skill}</Text>
+    </View>
+  );
+
+  // Render category tag
+  const renderCategoryTag = (tag, index) => (
+    <View key={index} style={styles.categoryTag}>
+      <Text style={styles.categoryTagText}>{tag}</Text>
+    </View>
+  );
 
   // Render job card
   const renderJob = ({ item }) => (
@@ -202,15 +252,36 @@ export default function FeedScreen() {
           </View>
         ) : null}
       </View>
+      
       <Text style={styles.jobCompany}>{item.company}</Text>
-      <Text>Source: {item.source}</Text>
+      
+      {/* Tags */}
+      {item.tags && item.tags.length > 0 && (
+        <View style={styles.tagsContainer}>
+          {item.tags.slice(0, 3).map((tag, index) => renderCategoryTag(tag, index))}
+        </View>
+      )}
+      
       <View style={styles.jobMeta}>
-        {/* {item.location ? (
-          <Text style={styles.jobLocation}>📍 {item.location}</Text>
-        ) : null} */}
+        {item.location ? (
+          <Text style={styles.jobLocation} numberOfLines={1}>📍 {item.location}</Text>
+        ) : null}
         <Text style={styles.jobDate}>{item.posted_date}</Text>
       </View>
-      {item.description ? (
+      
+      {/* Skills */}
+      {item.skills && item.skills.length > 0 && (
+        <View style={styles.skillsContainer}>
+          {item.skills.slice(0, 5).map((skill, index) => renderSkillTag(skill, index))}
+          {item.skills.length > 5 && (
+            <View style={styles.moreSkillsTag}>
+              <Text style={styles.moreSkillsText}>+{item.skills.length - 5}</Text>
+            </View>
+          )}
+        </View>
+      )}
+      
+      {item.description && !item.skills?.length ? (
         <Text style={styles.jobPreview} numberOfLines={2}>
           {stripHtml(item.description)}
         </Text>
@@ -258,9 +329,45 @@ export default function FeedScreen() {
     </TouchableOpacity>
   );
 
+  // Render tag filter
+  const renderTagFilter = ({ item }) => (
+    <TouchableOpacity
+      style={[
+        styles.tagFilterButton,
+        selectedTag === item.key && styles.tagFilterButtonActive,
+      ]}
+      onPress={() => setSelectedTag(item.key)}
+    >
+      <Text
+        style={[
+          styles.tagFilterText,
+          selectedTag === item.key && styles.tagFilterTextActive,
+        ]}
+      >
+        {item.label}
+      </Text>
+    </TouchableOpacity>
+  );
+
   // Header component
   const ListHeader = () => (
     <View style={styles.headerContainer}>
+      {/* Search bar */}
+      <View style={styles.searchContainer}>
+        <TextInput
+          style={styles.searchInput}
+          placeholder="Search jobs, skills, companies..."
+          value={searchQuery}
+          onChangeText={setSearchQuery}
+          placeholderTextColor="#999"
+        />
+        {searchQuery ? (
+          <TouchableOpacity onPress={() => setSearchQuery("")} style={styles.clearButton}>
+            <Text style={styles.clearButtonText}>✕</Text>
+          </TouchableOpacity>
+        ) : null}
+      </View>
+
       {/* Category filters */}
       <FlatList
         horizontal
@@ -281,6 +388,29 @@ export default function FeedScreen() {
         contentContainerStyle={styles.sourceList}
       />
 
+      {/* Tag filter toggle */}
+      <TouchableOpacity 
+        style={styles.tagFilterToggle}
+        onPress={() => setShowTagFilter(!showTagFilter)}
+      >
+        <Text style={styles.tagFilterToggleText}>
+          {showTagFilter ? "▼ Filter by Tag" : "▶ Filter by Tag"}
+          {selectedTag !== "all" ? ` (${selectedTag})` : ""}
+        </Text>
+      </TouchableOpacity>
+
+      {/* Tag filters (collapsible) */}
+      {showTagFilter && (
+        <FlatList
+          horizontal
+          data={TAG_FILTERS}
+          renderItem={renderTagFilter}
+          keyExtractor={(item) => item.key}
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.tagFilterList}
+        />
+      )}
+
       {/* Results count */}
       <Text style={styles.resultsCount}>
         {filteredJobs.length} internship{filteredJobs.length !== 1 ? "s" : ""}{" "}
@@ -299,31 +429,30 @@ export default function FeedScreen() {
   }
 
   return (
-    <SafeAreaView style={styles.container}>
-        <FlatList
-          data={filteredJobs}
-          renderItem={renderJob}
-          keyExtractor={(item) => item.url}
-          ListHeaderComponent={ListHeader}
-          contentContainerStyle={styles.listContent}
-          refreshControl={
-            <RefreshControl
-              refreshing={refreshing}
-              onRefresh={onRefresh}
-              colors={["#1a1a2e"]}
-            />
-          }
-          ListEmptyComponent={
-            <View style={styles.emptyContainer}>
-              <Text style={styles.emptyIcon}>🔍</Text>
-              <Text style={styles.emptyText}>No internships found</Text>
-              <Text style={styles.emptySubtext}>
-                Try a different category or pull to refresh
-              </Text>
-            </View>
-          }
-        />
-    
+    <SafeAreaView style={styles.container} edges={['top']}>
+      <FlatList
+        data={filteredJobs}
+        renderItem={renderJob}
+        keyExtractor={(item) => item.url}
+        ListHeaderComponent={ListHeader}
+        contentContainerStyle={styles.listContent}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            colors={["#1a1a2e"]}
+          />
+        }
+        ListEmptyComponent={
+          <View style={styles.emptyContainer}>
+            <Text style={styles.emptyIcon}>🔍</Text>
+            <Text style={styles.emptyText}>No internships found</Text>
+            <Text style={styles.emptySubtext}>
+              Try a different filter or pull to refresh
+            </Text>
+          </View>
+        }
+      />
     </SafeAreaView>
   );
 }
@@ -347,9 +476,34 @@ const styles = StyleSheet.create({
   headerContainer: {
     paddingBottom: 8,
   },
+  searchContainer: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginHorizontal: 16,
+    marginTop: 12,
+    marginBottom: 8,
+    backgroundColor: "#fff",
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    borderWidth: 1,
+    borderColor: "#e0e0e0",
+  },
+  searchInput: {
+    flex: 1,
+    paddingVertical: 12,
+    fontSize: 15,
+    color: "#333",
+  },
+  clearButton: {
+    padding: 8,
+  },
+  clearButtonText: {
+    fontSize: 16,
+    color: "#999",
+  },
   categoryList: {
     paddingHorizontal: 16,
-    paddingVertical: 12,
+    paddingVertical: 8,
   },
   categoryButton: {
     paddingHorizontal: 16,
@@ -374,7 +528,7 @@ const styles = StyleSheet.create({
   },
   sourceList: {
     paddingHorizontal: 16,
-    paddingBottom: 12,
+    paddingBottom: 8,
   },
   sourceButton: {
     paddingHorizontal: 12,
@@ -392,6 +546,37 @@ const styles = StyleSheet.create({
     fontWeight: "500",
   },
   sourceTextActive: {
+    color: "#fff",
+  },
+  tagFilterToggle: {
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+  },
+  tagFilterToggleText: {
+    fontSize: 13,
+    color: "#666",
+    fontWeight: "500",
+  },
+  tagFilterList: {
+    paddingHorizontal: 16,
+    paddingBottom: 8,
+  },
+  tagFilterButton: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 16,
+    backgroundColor: "#e8f5e9",
+    marginRight: 8,
+  },
+  tagFilterButtonActive: {
+    backgroundColor: "#4caf50",
+  },
+  tagFilterText: {
+    fontSize: 12,
+    color: "#2e7d32",
+    fontWeight: "500",
+  },
+  tagFilterTextActive: {
     color: "#fff",
   },
   resultsCount: {
@@ -441,6 +626,23 @@ const styles = StyleSheet.create({
     color: "#4a4a4a",
     marginTop: 4,
   },
+  tagsContainer: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    marginTop: 8,
+    gap: 6,
+  },
+  categoryTag: {
+    backgroundColor: "#e3f2fd",
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+  },
+  categoryTagText: {
+    fontSize: 11,
+    color: "#1565c0",
+    fontWeight: "600",
+  },
   jobMeta: {
     flexDirection: "row",
     justifyContent: "space-between",
@@ -450,10 +652,40 @@ const styles = StyleSheet.create({
   jobLocation: {
     fontSize: 13,
     color: "#666",
+    flex: 1,
+    marginRight: 8,
   },
   jobDate: {
     fontSize: 13,
     color: "#999",
+  },
+  skillsContainer: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    marginTop: 10,
+    gap: 6,
+  },
+  skillTag: {
+    backgroundColor: "#f3e5f5",
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+  },
+  skillTagText: {
+    fontSize: 11,
+    color: "#7b1fa2",
+    fontWeight: "500",
+  },
+  moreSkillsTag: {
+    backgroundColor: "#eeeeee",
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+  },
+  moreSkillsText: {
+    fontSize: 11,
+    color: "#666",
+    fontWeight: "500",
   },
   jobPreview: {
     fontSize: 13,

@@ -21,6 +21,7 @@ from datetime import datetime
 from typing import List, Dict, Optional
 from database import job_exists, insert_job, get_all_tokens
 from apify_client import ApifyClient
+from skills_extractor import extract_skills, extract_tags
 
 # Optional: BeautifulSoup for better HTML cleaning
 try:
@@ -571,7 +572,7 @@ def scrape_jobs() -> int:
             continue
         
         print(f"\n  🆕 NEW: {job['company']} - {job['title']}")
-        
+        process_job(job)
         # Insert with description
         if insert_job(
             job["title"], 
@@ -612,6 +613,15 @@ def scrape_jobs() -> int:
 # =============================================================================
 # UTILITY FUNCTIONS
 # =============================================================================
+def process_job(job_data):
+    description = job_data.get("description", "")
+    title = job_data.get("title", "")
+    
+    job_data["skills"] = extract_skills(description)
+    job_data["tags"] = extract_tags(title, description)
+    
+    return job_data
+
 
 def get_company_jobs(company: str, ats: str = "greenhouse") -> List[Dict]:
     """Get jobs from a specific company. Useful for testing."""
